@@ -14,6 +14,11 @@ const GetPerformanceJS = `
 (() => {
 	const m = {};
 
+	// Go WASM Heap & Allocations (dev builds via webtyp/devtools)
+	if (typeof window.__webtypMemStats === 'function') {
+		try { m.wasmMem = window.__webtypMemStats(); } catch (e) {}
+	}
+
 	// JS Heap (Chrome only)
 	if (performance.memory) {
 		m.heapUsed = performance.memory.usedJSHeapSize;
@@ -81,6 +86,35 @@ func FormatPerformanceReport(pageURL string, metrics map[string]any) string {
 		heapLimit, _ := metrics["heapLimit"].(float64)
 		fmt.Fprintf(&b, "Memory:    JS Heap %.1f/%.1f MB (limit %d MB)\n",
 			heapUsed/1048576, heapTotal/1048576, int(heapLimit/1048576))
+	}
+
+	// Go WASM memory (dev builds via webtyp/devtools)
+	if wm, ok := metrics["wasmMem"].(map[string]any); ok {
+		heapAlloc, _ := wm["heapAlloc"].(float64)
+		totalAlloc, _ := wm["totalAlloc"].(float64)
+		mallocs, _ := wm["mallocs"].(float64)
+		numGC, _ := wm["numGC"].(float64)
+		fmt.Fprintf(&b, "WASM Mem:  Heap %.1f KB | TotalAlloc %.1f KB (%.0f allocs) | GC %.0f\n",
+			heapAlloc/1024, totalAlloc/1024, mallocs, numGC)
+	}
+
+	// Delta since previous browser_get_performance call
+	if d, ok := metrics["delta"].(map[string]any); ok {
+		var parts []string
+		if da, ok := d["wasmAlloc"].(float64); ok {
+			dm, _ := d["wasmMallocs"].(float64)
+			dgc, _ := d["wasmGC"].(float64)
+			parts = append(parts, fmt.Sprintf("WASM %+.1f KB (%+.0f allocs, %+.0f GC)", da/1024, dm, dgc))
+		}
+		if dh, ok := d["jsHeap"].(float64); ok {
+			parts = append(parts, fmt.Sprintf("JS Heap %+.1f KB", dh/1024))
+		}
+		if dn, ok := d["domNodes"].(float64); ok {
+			parts = append(parts, fmt.Sprintf("DOM %+.0f nodes", dn))
+		}
+		if len(parts) > 0 {
+			fmt.Fprintf(&b, "Delta:     %s\n", strings.Join(parts, " | "))
+		}
 	}
 
 	// Timing
@@ -176,9 +210,68 @@ func (b *DevBrowser) GetPerformanceTools() []mcp.Tool {
 					return nil, fmt.Errorf("Failed to get performance metrics: %v", err)
 				}
 
+				b.recordPerfDelta(metrics)
 				report := FormatPerformanceReport(pageURL, metrics)
 				return mcp.Text(report), nil
 			},
 		},
+	}
+}
+
+type perfSnapshot struct {
+	hasJSHeap   bool
+	jsHeapUsed  float64
+	hasDOMNodes bool
+	domNodes    float64
+	hasWasm     bool
+	wasmAlloc   float64
+	wasmMallocs float64
+	wasmGC      float64
+}
+
+func snapshotFromMetrics(metrics map[string]any) perfSnapshot {
+	var snap perfSnapshot
+	if v, ok := metrics["heapUsed"].(float64); ok {
+		snap.hasJSHeap = true
+		snap.jsHeapUsed = v
+	}
+	if v, ok := metrics["domNodes"].(float64); ok {
+		snap.hasDOMNodes = true
+		snap.domNodes = v
+	}
+	if wm, ok := metrics["wasmMem"].(map[string]any); ok {
+		snap.hasWasm = true
+		snap.wasmAlloc, _ = wm["totalAlloc"].(float64)
+		snap.wasmMallocs, _ = wm["mallocs"].(float64)
+		snap.wasmGC, _ = wm["numGC"].(float64)
+	}
+	return snap
+}
+
+// recordPerfDelta compares metrics against the previous browser_get_performance
+// call (if any), attaches metrics["delta"], and stores the new snapshot.
+func (b *DevBrowser) recordPerfDelta(metrics map[string]any) {
+	cur := snapshotFromMetrics(metrics)
+	b.Mu.Lock()
+	prev := b.prevPerf
+	b.prevPerf = &cur
+	b.Mu.Unlock()
+	if prev == nil {
+		return
+	}
+	delta := map[string]any{}
+	if cur.hasWasm && prev.hasWasm && cur.wasmAlloc >= prev.wasmAlloc {
+		delta["wasmAlloc"] = cur.wasmAlloc - prev.wasmAlloc
+		delta["wasmMallocs"] = cur.wasmMallocs - prev.wasmMallocs
+		delta["wasmGC"] = cur.wasmGC - prev.wasmGC
+	}
+	if cur.hasJSHeap && prev.hasJSHeap {
+		delta["jsHeap"] = cur.jsHeapUsed - prev.jsHeapUsed
+	}
+	if cur.hasDOMNodes && prev.hasDOMNodes {
+		delta["domNodes"] = cur.domNodes - prev.domNodes
+	}
+	if len(delta) > 0 {
+		metrics["delta"] = delta
 	}
 }

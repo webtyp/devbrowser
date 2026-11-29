@@ -175,3 +175,35 @@ func TestFormatPerformanceReport_CompactOutput(t *testing.T) {
 		t.Errorf("Report should be compact (<=10 lines), got %d lines:\n%s", len(lines), report)
 	}
 }
+
+func TestFormatPerformanceReport_WasmMemAndDelta(t *testing.T) {
+	metrics := map[string]any{
+		"heapUsed": float64(4 * 1048576),
+		"heapTotal": float64(8 * 1048576),
+		"heapLimit": float64(4096 * 1048576),
+		"domNodes": float64(2251),
+		"domDepth": float64(19),
+		"wasmMem": map[string]any{
+			"heapAlloc":  float64(1024 * 1024),
+			"totalAlloc": float64(2048 * 1024),
+			"mallocs":    float64(1500),
+			"numGC":      float64(2),
+		},
+		"delta": map[string]any{
+			"wasmAlloc":   float64(64 * 1024),
+			"wasmMallocs": float64(120),
+			"wasmGC":      float64(0),
+			"jsHeap":      float64(32 * 1024),
+			"domNodes":    float64(-10),
+		},
+	}
+	report := devbrowser.FormatPerformanceReport("https://localhost:8080/", metrics)
+	for _, want := range []string{
+		"WASM Mem:  Heap 1024.0 KB | TotalAlloc 2048.0 KB (1500 allocs) | GC 2",
+		"Delta:     WASM +64.0 KB (+120 allocs, +0 GC) | JS Heap +32.0 KB | DOM -10 nodes",
+	} {
+		if !strings.Contains(report, want) {
+			t.Errorf("report missing %q:\n%s", want, report)
+		}
+	}
+}

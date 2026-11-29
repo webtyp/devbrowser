@@ -50,11 +50,12 @@ type Writer struct {
 	// 	4. To make Reader and Writer API the same. That is, there is no Reset()
 	// 	method for flate.Reader already, so we need to provide it as a wrapper
 	// 	(see point #3), or drop the Reader.Reset() method.
-	dest io.Writer
-	ctor func(io.Writer) Compressor
-	c    Compressor
-	cbuf cbuf
-	err  error
+	dest    io.Writer
+	ctor    func(io.Writer) Compressor
+	c       Compressor
+	cbuf    cbuf
+	err     error
+	flushed bool // nothing written since the last Flush
 }
 
 // NewWriter returns a new Writer.
@@ -74,6 +75,7 @@ func NewWriter(w io.Writer, ctor func(io.Writer) Compressor) *Writer {
 // Any not flushed data will be lost.
 func (w *Writer) Reset(dest io.Writer) {
 	w.err = nil
+	w.flushed = false
 	w.cbuf.reset(dest)
 	if x, ok := w.c.(WriteResetter); ok {
 		x.Reset(&w.cbuf)
@@ -88,6 +90,9 @@ func (w *Writer) Write(p []byte) (n int, err error) {
 		return 0, w.err
 	}
 	n, w.err = w.c.Write(p)
+	if n > 0 {
+		w.flushed = false
+	}
 	return n, w.err
 }
 
@@ -97,21 +102,24 @@ func (w *Writer) Flush() error {
 		return w.err
 	}
 	w.err = w.c.Flush()
+	w.flushed = true
 	w.checkTail()
 	return w.err
 }
 
-// Close closes Writer and a Compressor instance used under the hood (if it
-// implements io.Closer interface).
+// Close ends the message: it flushes what was written since the last Flush and
+// leaves the deflate stream open. RFC 7692 §7.2.1 ends each message at a sync
+// flush (the 0x00 0x00 0xff 0xff tail that cbuf strips), never with a final
+// block: closing compress/flate's Writer appends one (since Go 1.27 a fixed
+// Huffman block, 0x03 0x00), which would follow the tail.
 func (w *Writer) Close() error {
 	if w.err != nil {
 		return w.err
 	}
-	if c, ok := w.c.(io.Closer); ok {
-		w.err = c.Close()
+	if w.flushed {
+		return nil
 	}
-	w.checkTail()
-	return w.err
+	return w.Flush()
 }
 
 // Err returns an error happened during any operation.

@@ -64,6 +64,7 @@ type DevBrowser struct {
 
 	selections      selectionHistory  // guarded by Mu
 	lastPanelNodeID cdp.BackendNodeID // guarded by Mu; last DevTools panel node captured
+	prevPerf        *perfSnapshot     // guarded by Mu; previous browser_get_performance reading
 	captureMu       sync.Mutex        // serializes captureSelection
 
 	IsOpenFlag bool // Indica si el navegador está abierto

@@ -279,9 +279,9 @@ func wsflateHandler(w http.ResponseWriter, r *http.Request) {
 
 func wsHandler(w http.ResponseWriter, r *http.Request) {
 	u := ws.HTTPUpgrader{
-		Extension: func(opt httphead.Option) bool {
+		Negotiate: func(opt httphead.Option) (httphead.Option, error) {
 			log.Printf("extension: %s", opt)
-			return false
+			return httphead.Option{}, nil // offered, not accepted
 		},
 	}
 	conn, _, _, err := u.Upgrade(r, w)
