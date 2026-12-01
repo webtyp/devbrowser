@@ -61,14 +61,14 @@ const (
 	msgNoSelection       = "No element selected. Alt+click an element in the page, or use the DevTools inspect pointer, then call this tool again."
 	msgSelectionCountErr = "count must be between 1 and %d"
 	msgSelectionHeader   = "Selection #%d (%s, %s, page %s)"
-	msgSelectionMore     = "History holds %d selection(s); call with count=%d to see them all."
+	msgSelectionMore     = "%d older selection(s) still pending; call again to read them."
 )
 
 func (b *DevBrowser) GetSelectedElementTools() []mcp.Tool {
 	return []mcp.Tool{
 		{
 			Name:        "browser_get_selected_element",
-			Description: "Get the latest elements the developer selected in the browser — by Alt+click on the page (marked with a numbered badge), the DevTools inspect pointer, or the DevTools Elements panel. Keeps the last 10 as snapshots taken at selection time. Args: count (1-10, default 1) returns the N most recent, newest first; clear=true empties the history and removes the badges. Each selection includes WebTyp identifiers, hierarchy, outer HTML, geometry, source code locations and a cropped screenshot.",
+			Description: "Get the elements the developer selected in the browser — by Alt+click on the page (marked with a numbered badge), the DevTools inspect pointer, or the DevTools Elements panel. Keeps up to 10 snapshots taken at selection time. By default (count=0) returns all pending selections newest first, consumes them, and clears their badges from the page. Args: count (1-10) consumes only the N most recent and clears their badges; keep=true reads without consuming or removing badges; clear=true empties the history and removes all badges. Each selection includes WebTyp identifiers, hierarchy, outer HTML, geometry, source code locations and a cropped screenshot.",
 			Args:        new(GetSelectedElementArgs),
 			Resource:    "browser",
 			Action:      'r',
@@ -99,15 +99,12 @@ func (b *DevBrowser) GetSelectedElementTools() []mcp.Tool {
 				}
 
 				count := int(args.Count)
-				if count == 0 {
-					count = 1
-				}
-				if count < 1 || count > selectionHistoryCap {
+				if count < 0 || count > selectionHistoryCap {
 					return nil, fmt.Errorf(msgSelectionCountErr, selectionHistoryCap)
 				}
 
 				// Compared against the last panel node, not the newest history item,
-				// so an old panel selection is not re-added after a newer alt+click.
+				// so an old panel selection is not re-added after a newer alt+click or after consuming.
 				if id := b.devToolsPanelNodeID(); id != 0 {
 					b.Mu.Lock()
 					isNew := id != b.lastPanelNodeID
@@ -118,12 +115,32 @@ func (b *DevBrowser) GetSelectedElementTools() []mcp.Tool {
 					}
 				}
 
+				var items []selection
+				var remaining int
+				var emptied bool
 				b.Mu.Lock()
-				items := b.selections.latest(count)
-				held := b.selections.len()
+				if args.Keep {
+					items = b.selections.latest(count)
+					remaining = b.selections.len() - len(items)
+				} else {
+					items, emptied = b.selections.take(count)
+					remaining = b.selections.len()
+				}
 				b.Mu.Unlock()
 				if len(items) == 0 {
 					return mcp.Text(msgNoSelection), nil
+				}
+
+				if !args.Keep {
+					if emptied {
+						_ = chromedp.Run(tab.ctx, chromedp.Evaluate(clearSelectionBadgesJS, nil))
+					} else {
+						seqs := make([]int, len(items))
+						for i, s := range items {
+							seqs[i] = s.seq
+						}
+						_ = chromedp.Run(tab.ctx, chromedp.Evaluate(clearSelectionBadgeSeqsJS(seqs), nil))
+					}
 				}
 
 				var blocks []mcp.ContentBlock
@@ -134,8 +151,8 @@ func (b *DevBrowser) GetSelectedElementTools() []mcp.Tool {
 						blocks = append(blocks, mcp.ImageBlock(s.screenshot, "image/png"))
 					}
 				}
-				if held > count {
-					blocks = append(blocks, mcp.TextBlock(fmt.Sprintf(msgSelectionMore, held, held)))
+				if remaining > 0 {
+					blocks = append(blocks, mcp.TextBlock(fmt.Sprintf(msgSelectionMore, remaining)))
 				}
 				return mcp.NewResult(blocks...), nil
 			},

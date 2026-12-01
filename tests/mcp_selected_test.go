@@ -134,13 +134,13 @@ func (h *selectedHarness) altClick(sel string) {
 	}
 }
 
-// waitFor polls the tool (count 10) until its content contains want.
+// waitFor polls the tool without consuming (keep:true) until its content contains want.
 func (h *selectedHarness) waitFor(want string) string {
 	h.t.Helper()
 	deadline := time.Now().Add(3 * time.Second)
 	var content string
 	for time.Now().Before(deadline) {
-		content = h.mustCall(`{"count":10}`)
+		content = h.mustCall(`{"keep":true}`)
 		if strings.Contains(content, want) {
 			return content
 		}
@@ -201,11 +201,11 @@ func TestSelectedElement_Execution(t *testing.T) {
 		t.Error("the app click handler fired on alt+click")
 	}
 
-	// 5. A second element becomes Selection #2, listed first.
+	// 5. A second element becomes Selection #2, listed first (keep:true preserves history and badges).
 	h.eval(`(() => { const b = document.createElement('button'); b.id = '19'; b.className = 'stepindicator__step'; b.textContent = 'Otro'; document.querySelector('nav').appendChild(b); })()`, nil)
 	h.altClick("[id='19']")
 	h.waitFor("Selection #2")
-	content = h.mustCall(`{"count":2}`)
+	content = h.mustCall(`{"count":2,"keep":true}`)
 	i2, i1 := strings.Index(content, "Selection #2"), strings.Index(content, "Selection #1")
 	if i2 < 0 || i1 < 0 || i2 > i1 {
 		t.Errorf("expected Selection #2 before Selection #1: %s", content)
@@ -214,13 +214,16 @@ func TestSelectedElement_Execution(t *testing.T) {
 	// 6. Selecting the same element again adds nothing.
 	h.altClick("[id='19']")
 	time.Sleep(500 * time.Millisecond)
-	if content := h.mustCall(`{"count":10}`); strings.Contains(content, "Selection #3") {
+	if content := h.mustCall(`{"keep":true}`); strings.Contains(content, "Selection #3") {
 		t.Errorf("duplicate selection was added: %s", content)
 	}
 
 	// 7. count out of range.
 	if _, err := h.call(`{"count":11}`); err == nil || !strings.Contains(err.Error(), "count must be between 1 and 10") {
 		t.Errorf("expected count range error, got %v", err)
+	}
+	if _, err := h.call(`{"count":-1}`); err == nil || !strings.Contains(err.Error(), "count must be between 1 and 10") {
+		t.Errorf("expected count range error for negative count, got %v", err)
 	}
 
 	// 8. clear empties the history and removes the badges.
@@ -250,7 +253,7 @@ func TestSelectedElement_HistoryCap(t *testing.T) {
 		h.waitFor(fmt.Sprintf("Selection #%d ", i))
 	}
 
-	content := h.mustCall(`{"count":10}`)
+	content := h.mustCall(`{"count":10,"keep":true}`)
 	last := -1
 	for n := 12; n >= 3; n-- {
 		idx := strings.Index(content, fmt.Sprintf("Selection #%d ", n))
@@ -322,5 +325,92 @@ func TestSelectedElement_IconSelectsItsControl(t *testing.T) {
 	content = h.waitFor("Selection #2 ")
 	if !strings.Contains(content[:strings.Index(content, "Selection #1 ")], "Selected Element: <svg") {
 		t.Errorf("alt+click on a bare icon must select the <svg>: %s", content)
+	}
+}
+
+
+// Default read ({}) returns all pending selections newest first, empties the
+// history, removes all badges from the DOM, and restarts numbering at #1.
+func TestSelectedElement_AutoConsumeAndClearBadges(t *testing.T) {
+	h := newSelectedHarness(t, `<button id="a">A</button><button id="b">B</button>`)
+	h.mustCall(`{}`)
+
+	h.altClick("#a")
+	h.waitFor("Selection #1 ")
+	h.altClick("#b")
+	h.waitFor("Selection #2 ")
+
+	var badges int
+	h.eval(`document.querySelectorAll('[data-webtyp-mark]').length`, &badges)
+	if badges != 2 {
+		t.Fatalf("expected 2 badges before read, got %d", badges)
+	}
+
+	// Default call consumes both selections and clears every badge.
+	content := h.mustCall(`{}`)
+	i2, i1 := strings.Index(content, "Selection #2 "), strings.Index(content, "Selection #1 ")
+	if i2 < 0 || i1 < 0 || i2 > i1 {
+		t.Fatalf("expected Selection #2 before Selection #1, got: %s", content)
+	}
+
+	h.eval(`document.querySelectorAll('[data-webtyp-mark]').length`, &badges)
+	if badges != 0 {
+		t.Errorf("expected 0 badges after default read, got %d", badges)
+	}
+
+	if next := h.mustCall(`{}`); !strings.Contains(next, "No element selected") {
+		t.Errorf("expected empty history after default read, got: %s", next)
+	}
+
+	// Next selection restarts numbering at #1.
+	h.altClick("#a")
+	content = h.waitFor("Selection #1 ")
+	if strings.Contains(content, "Selection #2 ") {
+		t.Errorf("expected numbering to restart at #1, got: %s", content)
+	}
+}
+
+// Explicit count=N consumes only the N most recent selections and removes only
+// their badges; older selections remain pending with their original badge numbers.
+func TestSelectedElement_PartialConsume(t *testing.T) {
+	h := newSelectedHarness(t, `<button id="a">A</button><button id="b">B</button><button id="c">C</button>`)
+	h.mustCall(`{}`)
+
+	h.altClick("#a")
+	h.waitFor("Selection #1 ")
+	h.altClick("#b")
+	h.waitFor("Selection #2 ")
+
+	// Consume only the newest (#2).
+	content := h.mustCall(`{"count":1}`)
+	if !strings.Contains(content, "Selection #2 ") || strings.Contains(content, "Selection #1 ") {
+		t.Fatalf("expected only Selection #2, got: %s", content)
+	}
+	if !strings.Contains(content, "1 older selection(s) still pending") {
+		t.Errorf("expected pending notice, got: %s", content)
+	}
+
+	// Badge #2 is gone, badge #1 stays.
+	var b1, b2 int
+	h.eval(`document.querySelectorAll('[data-webtyp-mark="1"]').length`, &b1)
+	h.eval(`document.querySelectorAll('[data-webtyp-mark="2"]').length`, &b2)
+	if b1 != 1 || b2 != 0 {
+		t.Errorf("expected badge #1=1 and badge #2=0, got #1=%d #2=%d", b1, b2)
+	}
+
+	// A new selection gets #3 (does not collide with remaining badge #1).
+	h.altClick("#c")
+	h.waitFor("Selection #3 ")
+
+	// Consuming all remaining returns #3 and #1 and removes all badges.
+	content = h.mustCall(`{}`)
+	i3, i1 := strings.Index(content, "Selection #3 "), strings.Index(content, "Selection #1 ")
+	if i3 < 0 || i1 < 0 || i3 > i1 {
+		t.Fatalf("expected Selection #3 before Selection #1, got: %s", content)
+	}
+	var left int
+	h.eval(`document.querySelectorAll('[data-webtyp-mark]').length`, &left)
+	if left != 0 {
+		t.Errorf("expected 0 badges after consuming remaining, got %d", left)
 	}
 }

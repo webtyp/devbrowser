@@ -134,6 +134,16 @@ const selectionBadgeJS = `(() => {
 // clearSelectionBadgesJS removes every badge from the page.
 var clearSelectionBadgesJS = fmt.Sprintf(`document.querySelectorAll('[%s]').forEach(e => e.remove())`, selectionBadgeAttr)
 
+// clearSelectionBadgeSeqsJS returns JS that removes the badges with the given
+// sequence numbers from the page.
+func clearSelectionBadgeSeqsJS(seqs []int) string {
+	parts := make([]string, len(seqs))
+	for i, seq := range seqs {
+		parts[i] = fmt.Sprintf(`[%s="%d"]`, selectionBadgeAttr, seq)
+	}
+	return fmt.Sprintf(`document.querySelectorAll('%s').forEach(e => e.remove())`, strings.Join(parts, ","))
+}
+
 // devToolsPanelNodeJS reads the node selected in the DevTools Elements panel.
 const devToolsPanelNodeJS = `(() => {
 	let bID = 0;

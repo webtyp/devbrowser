@@ -244,10 +244,11 @@ time (report, source code locations, cropped screenshot), so a later re-render d
 
 | Argument | Meaning |
 |---|---|
-| `count` | 1–10, default 1: return the N most recent selections, newest first |
-| `clear` | `true` empties the history and removes the badges |
+| `count` | 1–10, default 0 (all pending): consume and return the N most recent selections, newest first, clearing their badges |
+| `keep` | `true` reads selections without consuming them or removing their badges |
+| `clear` | `true` empties the history and removes all badges |
 
-Badge numbers never repeat within a browser session, and the history survives page reloads.
+Reading without `keep=true` consumes the returned selections and removes their badges from the page (restarting badge numbering at 1 once all pending selections are consumed). Page reloads also clear the history and restart numbering at 1.
 On desktops where Alt+drag moves windows (XFCE, KDE before Plasma 6) the click never reaches the
 page; use the DevTools inspect pointer there.
 

@@ -51,9 +51,9 @@ func (h *selectionHistory) push(s selection) (added selection, ok bool) {
 	return s, true
 }
 
-// latest returns up to n items, NEWEST FIRST.
+// latest returns up to n items (or all when n <= 0), NEWEST FIRST, without removing them.
 func (h *selectionHistory) latest(n int) []selection {
-	if n > len(h.items) {
+	if n <= 0 || n > len(h.items) {
 		n = len(h.items)
 	}
 	out := make([]selection, 0, n)
@@ -61,6 +61,25 @@ func (h *selectionHistory) latest(n int) []selection {
 		out = append(out, h.items[i])
 	}
 	return out
+}
+
+// take consumes and returns up to n items (or all when n <= 0), NEWEST FIRST.
+// When every pending item is consumed, the history is emptied and numbering
+// restarts at 1 (emptied is true). When older items remain, nextSeq is kept
+// so new badges do not collide with those still on the page.
+func (h *selectionHistory) take(n int) (items []selection, emptied bool) {
+	if len(h.items) == 0 {
+		return nil, true
+	}
+	if n <= 0 || n >= len(h.items) {
+		out := h.latest(0)
+		h.items = nil
+		h.nextSeq = 0
+		return out, true
+	}
+	out := h.latest(n)
+	h.items = h.items[:len(h.items)-n]
+	return out, false
 }
 
 // len returns how many items are held.

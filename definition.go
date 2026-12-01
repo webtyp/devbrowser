@@ -196,6 +196,7 @@ var GetSelectedElementArgsModel = model.Definition{
 	Fields: model.Fields{
 		{Name: "count", Type: model.Int()},
 		{Name: "clear", Type: model.Bool()},
+		{Name: "keep", Type: model.Bool()},
 	},
 }
 
