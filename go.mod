@@ -6,6 +6,7 @@ require webtyp.com/screenshot v0.0.2
 
 require (
 	webtyp.com/context v0.0.23
+	webtyp.com/device v0.1.3
 	webtyp.com/filepath v0.1.3
 	webtyp.com/fmt v1.0.4
 	webtyp.com/json v0.5.40
@@ -15,6 +16,7 @@ require (
 )
 
 require (
+	webtyp.com/await v0.1.2 // indirect
 	webtyp.com/base64 v0.0.6 // indirect
 	webtyp.com/calendar v0.1.0 // indirect
 	webtyp.com/crud v0.0.22 // indirect

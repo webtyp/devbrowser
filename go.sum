@@ -1,3 +1,5 @@
+webtyp.com/await v0.1.2 h1:0rZLLCvu+y/8CJU0YH2ZGi/OLygZwZTBJIrGi0+Z0Fg=
+webtyp.com/await v0.1.2/go.mod h1:SiF0Y5G9XEnN5u6SISxLU4GW/8y9ENR1K3fQF1uHMCQ=
 webtyp.com/base64 v0.0.6 h1:Tkr9Y/s3RLa6yuatk5Tdwdc90NhDP6pNYO1HQG9iIHM=
 webtyp.com/base64 v0.0.6/go.mod h1:wH2ocJ0rKbTo34XLsDryH9STDu0Jm2gQXasjh5wDwEw=
 webtyp.com/calendar v0.1.0 h1:lI0i74Ghee+fnYDx2P6XFJQKLyJKTeQbg4eT9IK8980=
@@ -8,6 +10,8 @@ webtyp.com/crud v0.0.22 h1:kirK1axgFbxGRrRgw2o2b0zIxXhWKeCIIiufH7N+uKU=
 webtyp.com/crud v0.0.22/go.mod h1:hIWgTUPJBBcy+o1RHwBIvIErO668X0/TXZ62cpwDps0=
 webtyp.com/definitioncheck v0.0.3 h1:UmweMhkBHcBCYFGFHfFalO5wh8xAi440eNdgc5nisDM=
 webtyp.com/definitioncheck v0.0.3/go.mod h1:J2/suHUXVvG4ftwi4Cp3EzlBSBLf35qznVPHYSwbpAA=
+webtyp.com/device v0.1.3 h1:duyn3jksGwGysePlA18/16COXIg2VHg7x2hQ6blH3z4=
+webtyp.com/device v0.1.3/go.mod h1:BW/5iAp13/vbSy6B2eQI5Pa+Utd9G6Tb4u0L1a/WcbM=
 webtyp.com/escape v0.1.0 h1:LvAiviOM15TUiJBUK4CO7TLp3oAQ+GoKunaVTVKsklA=
 webtyp.com/escape v0.1.0/go.mod h1:77ZTqob2u8NA2FUu723FzajXwcTk4ddlWWLXtKyOfO4=
 webtyp.com/events v0.1.15 h1:X+t9hxF+JAv26e3oZrJWdHTZ8Z0qMrCjRI3XhwYOm1Q=
