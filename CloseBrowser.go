@@ -19,12 +19,17 @@ func (h *DevBrowser) shutdownChrome() {
 	// Without a browser, chromedp's "allocated" channel is a one-token
 	// semaphore: chromedp.Cancel would take the token and h.Cancel below would
 	// then wait for a second one forever.
-	if h.Ctx != nil {
-		if c := chromedp.FromContext(h.Ctx); c != nil && c.Browser != nil {
-			closeCtx, closeCancel := context.WithTimeout(h.Ctx, gracefulCloseTimeout)
+	closeRoot := h.rootCtx
+	if closeRoot == nil {
+		closeRoot = h.Ctx
+	}
+	if closeRoot != nil {
+		if c := chromedp.FromContext(closeRoot); c != nil && c.Browser != nil {
+			closeCtx, closeCancel := context.WithTimeout(closeRoot, gracefulCloseTimeout)
 			_ = chromedp.Cancel(closeCtx)
 			closeCancel()
 		}
+		h.rootCtx = nil
 		h.Ctx = nil
 	}
 	// The allocator goes BEFORE the context cancel. When the graceful close

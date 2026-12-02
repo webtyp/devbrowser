@@ -122,6 +122,7 @@ func (h *DevBrowser) CreateBrowserContext() error {
 			h.Log("ERROR:", fmt.Sprintf(format, args...))
 		}),
 	)
+	h.rootCtx = ctx
 	h.Ctx = ctx
 	h.Cancel = cancel
 	h.mainTab = &browserTab{ctx: ctx}

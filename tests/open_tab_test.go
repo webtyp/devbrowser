@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -227,5 +228,99 @@ func TestOpenTab_InterceptionRunsOnTheTabInFront(t *testing.T) {
 	callTool(t, db, "browser_intercept_request", &devbrowser.InterceptRequestArgs{Action: "stop"})
 	if !strings.Contains(got, "200 GET") || !strings.Contains(got, "/api") || !strings.Contains(got, "Response Body") {
 		t.Errorf("interception on the tab in front saw %q; want the /api request with its body", got)
+	}
+}
+
+func serverPort(t *testing.T, rawURL string) string {
+	t.Helper()
+	u, err := url.Parse(rawURL)
+	if err != nil || u.Port() == "" {
+		t.Fatalf("parse port from %q: %v", rawURL, err)
+	}
+	return u.Port()
+}
+
+func TestOpenPort_OpensTwoProjectsInSeparateTabsAndReloadsOnlyTheTargetPort(t *testing.T) {
+	tsA, hitsA := tabServer(t)
+	tsB, hitsB := tabServer(t)
+	portA := serverPort(t, tsA.URL)
+	portB := serverPort(t, tsB.URL)
+
+	db, _ := DefaultTestBrowser()
+	if err := db.OpenPort(portA, false); err != nil {
+		t.Fatalf("OpenPort(A): %v", err)
+	}
+	defer db.CloseBrowser()
+	if err := db.OpenPort(portB, false); err != nil {
+		t.Fatalf("OpenPort(B): %v", err)
+	}
+
+	if got := waitHits(hitsA, "/", 1); got != 1 {
+		t.Fatalf("portA hits = %d, want 1", got)
+	}
+	if got := waitHits(hitsB, "/", 1); got != 1 {
+		t.Fatalf("portB hits = %d, want 1", got)
+	}
+
+	// Reloading portA must not reload portB.
+	if err := db.ReloadPort(portA); err != nil {
+		t.Fatalf("ReloadPort(A): %v", err)
+	}
+	if got := waitHits(hitsA, "/", 2); got != 2 {
+		t.Fatalf("portA hits after ReloadPort(A) = %d, want 2", got)
+	}
+	time.Sleep(150 * time.Millisecond)
+	if got := hitsB("/"); got != 1 {
+		t.Errorf("portB hits after ReloadPort(A) = %d, want 1 (must not reload other project)", got)
+	}
+
+	// Calling OpenPort(A) again focuses the existing tab without opening a duplicate.
+	if err := db.OpenPort(portA, false); err != nil {
+		t.Fatalf("OpenPort(A) focus: %v", err)
+	}
+	time.Sleep(150 * time.Millisecond)
+	if got := hitsA("/"); got != 2 {
+		t.Errorf("portA hits after focus OpenPort(A) = %d, want 2 (no duplicate tab)", got)
+	}
+}
+
+func TestClosePort_PromotesRemainingProjectWhenMainTabCloses(t *testing.T) {
+	tsA, hitsA := tabServer(t)
+	tsB, hitsB := tabServer(t)
+	portA := serverPort(t, tsA.URL)
+	portB := serverPort(t, tsB.URL)
+
+	db, _ := DefaultTestBrowser()
+	if err := db.OpenPort(portA, false); err != nil {
+		t.Fatalf("OpenPort(A): %v", err)
+	}
+	defer db.CloseBrowser()
+	if err := db.OpenPort(portB, false); err != nil {
+		t.Fatalf("OpenPort(B): %v", err)
+	}
+
+	// Closing portA (the main tab) must keep the browser alive with portB promoted.
+	if err := db.ClosePort(portA); err != nil {
+		t.Fatalf("ClosePort(A): %v", err)
+	}
+	if !db.IsOpen() {
+		t.Fatal("browser closed when portB was still running")
+	}
+	if err := db.ReloadPort(portB); err != nil {
+		t.Fatalf("ReloadPort(B) after ClosePort(A): %v", err)
+	}
+	if got := waitHits(hitsB, "/", 2); got != 2 {
+		t.Fatalf("portB hits after ReloadPort(B) = %d, want 2", got)
+	}
+	if got := hitsA("/"); got != 1 {
+		t.Errorf("portA hits after ClosePort(A) = %d, want 1", got)
+	}
+
+	// Closing the last remaining project closes the browser.
+	if err := db.ClosePort(portB); err != nil {
+		t.Fatalf("ClosePort(B): %v", err)
+	}
+	if db.IsOpen() {
+		t.Fatal("browser stayed open after closing the last project")
 	}
 }

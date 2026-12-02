@@ -87,8 +87,9 @@ type DevBrowser struct {
 	DB Store // Key-value store para configuración y estado
 
 	// chromedp fields
-	Ctx    context.Context
-	Cancel context.CancelFunc
+	rootCtx context.Context // browser-owning context from CreateBrowserContext; never overwritten on mainTab promotion
+	Ctx     context.Context
+	Cancel  context.CancelFunc
 	// AllocCancel cancels the exec allocator (the Chrome OS process). Must be
 	// called on close, otherwise cancelling only Ctx closes the tab/target but
 	// leaves the Chrome window alive -> orphan windows on restart (double window).
@@ -284,6 +285,12 @@ func (b *DevBrowser) NavigateToURL(url string) error {
 	if err := chromedp.Run(b.Ctx, chromedp.Navigate(url)); err != nil {
 		return err
 	}
+	b.Mu.Lock()
+	b.LastURL = url
+	if mt := b.mainTabLocked(); mt != nil {
+		mt.url = url
+	}
+	b.Mu.Unlock()
 	return nil
 }
 
@@ -377,7 +384,10 @@ func (b *DevBrowser) SetSourceLocator(l SourceLocator) {
 // monitorBrowserClose monitors the browser context and updates state when browser is closed manually
 func (b *DevBrowser) monitorBrowserClose() {
 	b.Mu.Lock()
-	ctx := b.Ctx
+	ctx := b.rootCtx
+	if ctx == nil {
+		ctx = b.Ctx
+	}
 	b.Mu.Unlock()
 
 	if ctx == nil {

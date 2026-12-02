@@ -4,11 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 
 	"webtyp.com/devbrowser/cdproto/inspector"
 	"webtyp.com/devbrowser/cdproto/page"
 	"webtyp.com/devbrowser/cdproto/runtime"
+	"webtyp.com/devbrowser/cdproto/target"
 	"webtyp.com/devbrowser/chromedp"
+	"webtyp.com/lang"
 )
 
 // browserTab is one tab of the browser: the main one (Ctx) or one OpenTab
@@ -56,19 +59,27 @@ var errBrowserNotReady = errors.New("open tab: the browser is not open yet")
 //	b.OpenBrowser("6060", false)
 //	b.OpenTab("http://user2.localhost:6060/")
 func (b *DevBrowser) OpenTab(rawURL string) error {
+	_, err := b.openTab(rawURL)
+	return err
+}
+
+func (b *DevBrowser) openTab(rawURL string) (*browserTab, error) {
 	b.Mu.Lock()
 	if !b.ready || b.Ctx == nil {
 		b.Mu.Unlock()
-		return errBrowserNotReady
+		return nil, errBrowserNotReady
 	}
-	parent := b.Ctx
+	parent := b.rootCtx
+	if parent == nil {
+		parent = b.Ctx
+	}
 	b.Mu.Unlock()
 
 	ctx, cancel := chromedp.NewContext(parent) // a new target in the same browser
 	tab := &browserTab{ctx: ctx, cancel: cancel, url: rawURL}
 	if err := b.captureConsole(tab); err != nil {
 		cancel()
-		return errors.New("open tab " + rawURL + ": " + err.Error())
+		return nil, errors.New("open tab " + rawURL + ": " + err.Error())
 	}
 	b.captureNetwork(tab)
 	b.captureErrors(tab)
@@ -81,12 +92,12 @@ func (b *DevBrowser) OpenTab(rawURL string) error {
 	if err := chromedp.Run(ctx, chromedp.Navigate(rawURL)); err != nil {
 		b.forgetTab(tab)
 		cancel()
-		return errors.New("open tab " + rawURL + ": " + err.Error())
+		return nil, errors.New("open tab " + rawURL + ": " + err.Error())
 	}
 	b.Mu.Lock()
 	b.extraTabs = append(b.extraTabs, tab)
 	b.Mu.Unlock()
-	return nil
+	return tab, nil
 }
 
 // toolCtx is the context every MCP tool acts on: the tab the developer has
@@ -282,4 +293,190 @@ func (b *DevBrowser) reloadExtraTabs() {
 			b.forgetTab(t)
 		}
 	}
+}
+
+// tabPort returns the TCP port of rawURL, or "" if absent/unparseable.
+func tabPort(rawURL string) string {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return ""
+	}
+	return u.Port()
+}
+
+// OpenPort ensures a tab for port is open in the browser and brings it to the
+// front. When the browser is closed, it opens Chrome on port; when Chrome is
+// already open with another project's tab, it opens a new tab (or focuses the
+// existing one for port) without touching other projects' tabs.
+func (b *DevBrowser) OpenPort(port string, https bool) error {
+	if port == "" {
+		return nil
+	}
+	scheme := "http"
+	if https {
+		scheme = "https"
+	}
+	rawURL := scheme + "://localhost:" + port + "/"
+
+	b.Mu.Lock()
+	open := b.IsOpenFlag && b.ready && b.Ctx != nil && b.Ctx.Err() == nil
+	var existing *browserTab
+	if open {
+		if b.mainTab != nil && tabPort(b.mainTab.url) == port {
+			existing = b.mainTab
+		} else {
+			for _, t := range b.extraTabs {
+				if tabPort(t.url) == port {
+					existing = t
+					break
+				}
+			}
+		}
+	}
+	b.Mu.Unlock()
+
+	if !open {
+		b.Mu.Lock()
+		b.LastPort = port
+		b.LastHttps = https
+		b.Mu.Unlock()
+		return b.Open(rawURL)
+	}
+
+	if existing != nil {
+		if err := chromedp.Run(existing.ctx, page.BringToFront()); err == nil {
+			b.activateTab(existing)
+			return nil
+		}
+		// Tab was closed manually by the user; forget it if extra and open a fresh one.
+		if existing.cancel != nil {
+			existing.cancel()
+			b.forgetTab(existing)
+		}
+	}
+
+	tab, err := b.openTab(rawURL)
+	if err != nil {
+		return err
+	}
+	_ = chromedp.Run(tab.ctx, page.BringToFront())
+	b.activateTab(tab)
+	return nil
+}
+
+// ReloadPort reloads only the tabs belonging to port (main and extra/autologin).
+// Empty port falls back to Reload().
+func (b *DevBrowser) ReloadPort(port string) error {
+	if port == "" {
+		return b.Reload()
+	}
+	b.Mu.Lock()
+	ready := b.ready && b.Ctx != nil && b.IsOpenFlag
+	if !ready {
+		if b.IsOpenFlag {
+			b.pendingReload = true
+		}
+		b.Mu.Unlock()
+		b.Logger(lang.Translate("Reload", "pending:", "the", "browser", "is", "still", "opening").String())
+		return nil
+	}
+	main := b.mainTab
+	extras := append([]*browserTab(nil), b.extraTabs...)
+	b.Mu.Unlock()
+
+	var reloaded bool
+	if main != nil && tabPort(main.url) == port {
+		b.Logger("Reload")
+		reloaded = true
+		if err := chromedp.Run(main.ctx, chromedp.Reload()); err != nil {
+			return errors.New("Reload " + err.Error())
+		}
+	}
+	for _, t := range extras {
+		if tabPort(t.url) != port {
+			continue
+		}
+		if !reloaded {
+			b.Logger("Reload")
+			reloaded = true
+		}
+		if err := chromedp.Run(t.ctx, chromedp.Reload()); err != nil {
+			t.cancel()
+			b.forgetTab(t)
+		}
+	}
+	return nil
+}
+
+// ClosePort closes every tab belonging to port. If no other project tabs remain,
+// it closes the browser window; if the main tab belonged to port while another
+// project's tab is still open, that other tab is promoted to main and the old
+// target is closed without closing Chrome.
+func (b *DevBrowser) ClosePort(port string) error {
+	if port == "" {
+		return nil
+	}
+	b.Mu.Lock()
+	if !b.IsOpenFlag || b.Ctx == nil {
+		b.Mu.Unlock()
+		return nil
+	}
+	mainMatches := b.mainTab != nil && tabPort(b.mainTab.url) == port
+	var toClose, remaining []*browserTab
+	for _, t := range b.extraTabs {
+		if tabPort(t.url) == port {
+			toClose = append(toClose, t)
+		} else {
+			remaining = append(remaining, t)
+		}
+	}
+	if mainMatches && len(remaining) == 0 {
+		b.Mu.Unlock()
+		return b.CloseBrowser()
+	}
+
+	b.extraTabs = remaining
+	var oldMain, promoted *browserTab
+	var oldMainTargetID = ""
+	if mainMatches {
+		oldMain = b.mainTab
+		if c := chromedp.FromContext(oldMain.ctx); c != nil && c.Target != nil {
+			oldMainTargetID = string(c.Target.TargetID)
+		}
+		promoted = remaining[0]
+		b.extraTabs = remaining[1:]
+		b.mainTab = promoted
+		b.Ctx = promoted.ctx
+		b.LastURL = promoted.url
+		b.LastPort = tabPort(promoted.url)
+	}
+	active := b.active.Load()
+	fallback := b.mainTab
+	rootCtx := b.rootCtx
+	b.Mu.Unlock()
+
+	for _, t := range toClose {
+		if t.cancel != nil {
+			t.cancel()
+		}
+	}
+	if promoted != nil {
+		b.activateTab(promoted)
+		_ = chromedp.Run(promoted.ctx, page.BringToFront())
+		if oldMainTargetID != "" {
+			_ = chromedp.Run(promoted.ctx, target.CloseTarget(target.ID(oldMainTargetID)))
+		}
+		if oldMain != nil && oldMain.cancel != nil && oldMain.ctx != rootCtx {
+			oldMain.cancel()
+		}
+		return nil
+	}
+	// If the active tab was one of the closed extras, fall back to mainTab.
+	for _, t := range toClose {
+		if active == t && fallback != nil {
+			b.activateTab(fallback)
+			break
+		}
+	}
+	return nil
 }

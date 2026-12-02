@@ -58,6 +58,11 @@ func (h *DevBrowser) Open(rawURL string) error {
 			h.ErrChan <- err
 			return
 		}
+		h.Mu.Lock()
+		if h.mainTab != nil {
+			h.mainTab.url = rawURL
+		}
+		h.Mu.Unlock()
 
 		// Start Chrome now: an empty Run allocates the browser. If it fails, the
 		// context is spent — a second Run on it would allocate again and close
