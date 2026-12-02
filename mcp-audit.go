@@ -253,7 +253,7 @@ func (b *DevBrowser) GetAuditTools() []mcp.Tool {
 		{
 			Name:        "browser_audit_mobile",
 			Description: "Run mobile compatibility audits on the page or a sub-tree to identify issues with missing viewport metas, unsafe areas under notch/home bar, auto-zooming inputs under 16px, or small tapping target sizes. Returns a compact text report.",
-			Args:        new(AuditMobileArgs),
+			InputSchema: mcp.SchemaOf(new(AuditMobileArgs)),
 			Resource:    "browser",
 			Action:      'r',
 			Execute: func(Ctx *context.Context, req mcp.Request) (*mcp.Result, error) {

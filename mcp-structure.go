@@ -102,7 +102,7 @@ func (b *DevBrowser) GetStructureTools() []mcp.Tool {
 		{
 			Name:        "browser_get_content",
 			Description: "Get a text-based representation of the page content, optimized for LLM reading. Reduced token count compared to screenshots.",
-			Args: new(GetContentArgs),
+			InputSchema: mcp.SchemaOf(new(GetContentArgs)),
 			Resource:    "browser",
 			Action:      'r',
 			Execute: func(Ctx *context.Context, req mcp.Request) (*mcp.Result, error) {

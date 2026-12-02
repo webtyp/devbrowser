@@ -17,7 +17,7 @@ func (b *DevBrowser) GetInterceptTools() []mcp.Tool {
 		{
 			Name:        "browser_intercept_request",
 			Description: "Capture request and response bodies for XHR/fetch calls. Use 'start' to begin, 'stop' to end, and 'get' to retrieve captured data.",
-			Args:        new(InterceptRequestArgs),
+			InputSchema: mcp.SchemaOf(new(InterceptRequestArgs)),
 			Resource:    "browser",
 			Action:      'u',
 			Execute: func(ctx *twcontext.Context, req mcp.Request) (*mcp.Result, error) {

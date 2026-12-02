@@ -12,7 +12,7 @@ func (b *DevBrowser) GetConsoleTools() []mcp.Tool {
 		{
 			Name:        "browser_get_console",
 			Description: "Get browser JavaScript console logs to debug WASM runtime errors, console.log outputs, or frontend issues.",
-			Args: new(GetConsoleArgs),
+			InputSchema: mcp.SchemaOf(new(GetConsoleArgs)),
 			Resource:    "browser",
 			Action:      'r',
 			Execute: func(Ctx *context.Context, req mcp.Request) (*mcp.Result, error) {

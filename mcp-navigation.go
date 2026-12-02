@@ -15,7 +15,7 @@ func (b *DevBrowser) GetNavigationTools() []mcp.Tool {
 		{
 			Name:        "browser_navigate",
 			Description: "Navigate the browser to a specific Url or relative path (e.g. /login)",
-			Args:        new(NavigateArgs),
+			InputSchema: mcp.SchemaOf(new(NavigateArgs)),
 			Resource:    "browser",
 			Action:      'u',
 			Execute: func(Ctx *context.Context, req mcp.Request) (*mcp.Result, error) {

@@ -14,7 +14,7 @@ func (b *DevBrowser) GetAssetTools() []mcp.Tool {
 		{
 			Name:        "browser_get_asset",
 			Description: "Download the content of a JS or CSS file by Url using the active session. Evades CORS and authentication issues by fetching from the browser context.",
-			Args: new(GetAssetArgs),
+			InputSchema: mcp.SchemaOf(new(GetAssetArgs)),
 			Resource:    "browser",
 			Action:      'r',
 			Execute: func(ctx *context.Context, req mcp.Request) (*mcp.Result, error) {

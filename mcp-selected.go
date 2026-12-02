@@ -69,7 +69,7 @@ func (b *DevBrowser) GetSelectedElementTools() []mcp.Tool {
 		{
 			Name:        "browser_get_selected_element",
 			Description: "Get the elements the developer selected in the browser — by Alt+click on the page (marked with a numbered badge), the DevTools inspect pointer, or the DevTools Elements panel. Keeps up to 10 snapshots taken at selection time. By default (count=0) returns all pending selections newest first, consumes them, and clears their badges from the page. Args: count (1-10) consumes only the N most recent and clears their badges; keep=true reads without consuming or removing badges; clear=true empties the history and removes all badges. Each selection includes WebTyp identifiers, hierarchy, outer HTML, geometry, source code locations and a cropped screenshot.",
-			Args:        new(GetSelectedElementArgs),
+			InputSchema: mcp.SchemaOf(new(GetSelectedElementArgs)),
 			Resource:    "browser",
 			Action:      'r',
 			Execute: func(ctx *wtctx.Context, req mcp.Request) (*mcp.Result, error) {

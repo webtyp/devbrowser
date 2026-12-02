@@ -1,7 +1,6 @@
 package devbrowser
 
 import (
-
 	"webtyp.com/context"
 	"webtyp.com/devbrowser/chromedp"
 	"webtyp.com/mcp"
@@ -12,7 +11,7 @@ func (b *DevBrowser) GetStorageTools() []mcp.Tool {
 		{
 			Name:        "browser_get_storage",
 			Description: "Read localStorage, sessionStorage, or cookies from the current domain. Useful for debugging session state and user preferences.",
-			Args: new(GetStorageArgs),
+			InputSchema: mcp.SchemaOf(new(GetStorageArgs)),
 			Resource:    "browser",
 			Action:      'r',
 			Execute: func(ctx *context.Context, req mcp.Request) (*mcp.Result, error) {

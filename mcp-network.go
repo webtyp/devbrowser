@@ -17,7 +17,7 @@ func (b *DevBrowser) GetNetworkTools() []mcp.Tool {
 		{
 			Name:        "browser_get_network_logs",
 			Description: "Get network requests and responses to debug API calls, asset loading failures, CORS errors, or slow requests. Shows Url, status, method, and timing.",
-			Args: new(GetNetworkLogsArgs),
+			InputSchema: mcp.SchemaOf(new(GetNetworkLogsArgs)),
 			Resource:    "browser",
 			Action:      'r',
 			Execute: func(Ctx *context.Context, req mcp.Request) (*mcp.Result, error) {

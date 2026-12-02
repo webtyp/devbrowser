@@ -16,7 +16,7 @@ func (b *DevBrowser) GetScreenshotTools() []mcp.Tool {
 		{
 			Name:        "browser_screenshot",
 			Description: "Capture screenshot of current browser viewport to verify visual rendering, layout correctness, or UI state. Returns PNG image as MCP resource (binary efficient format).",
-			Args:        new(ScreenshotArgs),
+			InputSchema: mcp.SchemaOf(new(ScreenshotArgs)),
 			Resource:    "browser",
 			Action:      'r',
 			Execute: func(Ctx *context.Context, req mcp.Request) (*mcp.Result, error) {
@@ -59,7 +59,7 @@ func (b *DevBrowser) GetScreenshotTools() []mcp.Tool {
 		{
 			Name:        "browser_save_screenshot",
 			Description: "Capture a screenshot and write it as a durable PNG file on disk. Useful for documenting widgets or components.",
-			Args:        new(SaveScreenshotArgs),
+			InputSchema: mcp.SchemaOf(new(SaveScreenshotArgs)),
 			Resource:    "browser_file",
 			Action:      'c',
 			Execute: func(Ctx *context.Context, req mcp.Request) (*mcp.Result, error) {

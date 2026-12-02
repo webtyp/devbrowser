@@ -19,7 +19,7 @@ func (b *DevBrowser) GetManagementTools() []mcp.Tool {
 		{
 			Name:        "browser_emulate_device",
 			Description: "Emulate mobile, tablet, or desktop viewport. Adapts naturally to the current browser window and Chrome DevTools without forcing artificial window resizing. This change is persisted in browser_viewport.",
-			Args:        new(EmulateDeviceArgs),
+			InputSchema: mcp.SchemaOf(new(EmulateDeviceArgs)),
 			Resource:    "browser",
 			Action:      'u',
 			Execute: func(Ctx *context.Context, req mcp.Request) (*mcp.Result, error) {
