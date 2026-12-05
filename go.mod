@@ -12,7 +12,7 @@ require (
 	webtyp.com/json v0.5.40
 	webtyp.com/lang v0.1.24
 	webtyp.com/mcp v0.3.40
-	webtyp.com/model v0.2.26
+	webtyp.com/model v0.2.30
 )
 
 require (
