@@ -22,7 +22,7 @@ require (
 	webtyp.com/escape v0.1.0 // indirect
 	webtyp.com/fetch v0.1.34 // indirect
 	webtyp.com/files v0.0.4 // indirect
-	webtyp.com/router v0.5.17 // indirect
+	webtyp.com/router v0.5.20 // indirect
 	webtyp.com/time v0.6.8 // indirect
 	webtyp.com/unixid v0.3.1 // indirect
 )
