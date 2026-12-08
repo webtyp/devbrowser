@@ -239,6 +239,10 @@ func ensureSharedHeadless(ctx context.Context, dir string) (string, error) {
 		"--ignore-certificate-errors",
 		"--no-first-run",
 		"--no-default-browser-check",
+		// A test that opens the camera gets Chrome's own moving test picture, with no permission prompt: the
+		// same run on every machine, with or without a webcam. The headed dev browser keeps the real camera.
+		"--use-fake-ui-for-media-stream",
+		"--use-fake-device-for-media-stream",
 		"--remote-debugging-address=127.0.0.1",
 		"--remote-debugging-port=" + strconv.Itoa(port),
 		"--user-data-dir=" + dataDir,
