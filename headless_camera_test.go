@@ -15,7 +15,7 @@ import (
 func TestAcquireHeadless_OpensAFakeCameraWithoutAPrompt(t *testing.T) {
 	t.Setenv("WEBTYP_CHROME_POOL_DIR", t.TempDir())
 	t.Cleanup(func() { _ = StopSharedHeadless() })
-	page := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("<html></html>")) }))
+	page := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("<html></html>")) }))
 	defer page.Close()
 
 	lease, err := AcquireHeadless(context.Background())
@@ -26,7 +26,7 @@ func TestAcquireHeadless_OpensAFakeCameraWithoutAPrompt(t *testing.T) {
 
 	var tracks float64
 	err = chromedp.Run(lease.Context(),
-		chromedp.Navigate(page.URL), // localhost: a secure context, where the camera may open
+		chromedp.Navigate(page.URL), // https with a self-signed certificate, as an app under test serves
 		chromedp.Evaluate(`navigator.mediaDevices.getUserMedia({video: true}).then(s => s.getVideoTracks().length)`, &tracks,
 			func(p *runtime.EvaluateParams) *runtime.EvaluateParams { return p.WithAwaitPromise(true) }),
 	)
