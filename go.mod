@@ -24,5 +24,5 @@ require (
 	webtyp.com/files v0.0.4 // indirect
 	webtyp.com/router v0.5.22 // indirect
 	webtyp.com/time v0.6.8 // indirect
-	webtyp.com/unixid v0.3.1 // indirect
+	webtyp.com/unixid v0.3.6 // indirect
 )
