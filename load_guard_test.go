@@ -5,6 +5,8 @@ package devbrowser
 import (
 	"testing"
 	"time"
+
+	"webtyp.com/devbrowser/cdproto/network"
 )
 
 // guardHarness drives a loadGuard with a fake clock and a timer that only fires when the test says so.
@@ -36,11 +38,11 @@ func (h *guardHarness) run() {
 	f()
 }
 
-// The relaunch case: the page loads, then browser.wasm is cut with ERR_NETWORK_CHANGED. Nothing reloaded the page,
+// The relaunch case: the page loads, then script.js is cut with ERR_NETWORK_CHANGED. Nothing reloaded the page,
 // so the developer saw a blank screen and had to reload by hand.
 func TestLoadGuard_ReloadsWhenTheAppResourceIsCutByANetworkError(t *testing.T) {
 	h := newGuardHarness()
-	h.g.Failed("https://localhost:8080/browser.wasm", "net::ERR_NETWORK_CHANGED")
+	h.g.Failed("https://localhost:8080/script.js", network.ResourceTypeScript, "net::ERR_NETWORK_CHANGED")
 	if len(h.fire) != 1 {
 		t.Fatalf("a cut app resource must schedule one reload, scheduled %d", len(h.fire))
 	}
@@ -58,13 +60,28 @@ func TestLoadGuard_IgnoresWhatIsNotATransientFailureOfTheApp(t *testing.T) {
 		{"third-party origin", "https://cdn.example.com/x.js", "net::ERR_NETWORK_CHANGED"},
 		{"blocked by policy, a reload cannot fix it", "https://localhost:8080/x.js", "net::ERR_BLOCKED_BY_CSP"},
 		{"cancelled by a navigation", "https://localhost:8080/x.js", "net::ERR_ABORTED"},
-		{"another port, another project", "https://localhost:8081/browser.wasm", "net::ERR_NETWORK_CHANGED"},
+		{"another port, another project", "https://localhost:8081/script.js", "net::ERR_NETWORK_CHANGED"},
 	}
 	for _, c := range cases {
 		h := newGuardHarness()
-		h.g.Failed(c.url, c.err)
+		h.g.Failed(c.url, network.ResourceTypeScript, c.err)
 		if len(h.fire) != 0 {
 			t.Errorf("%s: scheduled a reload", c.name)
+		}
+	}
+}
+
+func TestLoadGuard_IgnoresTheAppOwnTraffic(t *testing.T) {
+	for _, kind := range []network.ResourceType{
+		network.ResourceTypeFetch,
+		network.ResourceTypeXHR,
+		network.ResourceTypeEventSource,
+		network.ResourceTypeWebSocket,
+	} {
+		h := newGuardHarness()
+		h.g.Failed("https://localhost:8080/api/dbsync/events", kind, "net::ERR_CONNECTION_REFUSED")
+		if len(h.fire) != 0 {
+			t.Errorf("%s: scheduled a reload", kind)
 		}
 	}
 }
@@ -72,8 +89,8 @@ func TestLoadGuard_IgnoresWhatIsNotATransientFailureOfTheApp(t *testing.T) {
 // Several resources fail in the same instant (the server went away): one reload, not one per resource.
 func TestLoadGuard_OneReloadForAFailureBurst(t *testing.T) {
 	h := newGuardHarness()
-	for _, p := range []string{"/browser.wasm", "/style.css", "/sprite.svg"} {
-		h.g.Failed("https://localhost:8080"+p, "net::ERR_CONNECTION_REFUSED")
+	for _, p := range []string{"/script.js", "/style.css", "/sprite.svg"} {
+		h.g.Failed("https://localhost:8080"+p, network.ResourceTypeScript, "net::ERR_CONNECTION_REFUSED")
 	}
 	if len(h.fire) != 1 {
 		t.Fatalf("burst scheduled %d reloads, want 1", len(h.fire))
@@ -85,11 +102,11 @@ func TestLoadGuard_OneReloadForAFailureBurst(t *testing.T) {
 func TestLoadGuard_GivesUpAndSaysSo(t *testing.T) {
 	h := newGuardHarness()
 	for i := 0; i < loadGuardMaxAttempts; i++ {
-		h.g.Failed("https://localhost:8080/browser.wasm", "net::ERR_CONNECTION_REFUSED")
+		h.g.Failed("https://localhost:8080/script.js", network.ResourceTypeScript, "net::ERR_CONNECTION_REFUSED")
 		h.run()
 		h.now = h.now.Add(time.Second)
 	}
-	h.g.Failed("https://localhost:8080/browser.wasm", "net::ERR_CONNECTION_REFUSED")
+	h.g.Failed("https://localhost:8080/script.js", network.ResourceTypeScript, "net::ERR_CONNECTION_REFUSED")
 	if len(h.fire) != 0 {
 		t.Fatal("scheduled a reload past the attempt limit")
 	}
@@ -107,12 +124,12 @@ func TestLoadGuard_GivesUpAndSaysSo(t *testing.T) {
 func TestLoadGuard_BudgetRefillsAfterAQuietPeriod(t *testing.T) {
 	h := newGuardHarness()
 	for i := 0; i < loadGuardMaxAttempts; i++ {
-		h.g.Failed("https://localhost:8080/browser.wasm", "net::ERR_CONNECTION_REFUSED")
+		h.g.Failed("https://localhost:8080/script.js", network.ResourceTypeScript, "net::ERR_CONNECTION_REFUSED")
 		h.run()
 		h.now = h.now.Add(time.Second)
 	}
 	h.now = h.now.Add(loadGuardQuiet)
-	h.g.Failed("https://localhost:8080/browser.wasm", "net::ERR_NETWORK_CHANGED")
+	h.g.Failed("https://localhost:8080/script.js", network.ResourceTypeScript, "net::ERR_NETWORK_CHANGED")
 	if len(h.fire) != 1 {
 		t.Fatal("a failure after the quiet period must reload again")
 	}

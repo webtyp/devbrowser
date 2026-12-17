@@ -44,7 +44,7 @@ type loadGuardDeps struct {
 	Log    func(...any)
 }
 
-// loadGuard reloads the development page when one of the app's own resources is cut by a transport error.
+// loadGuard reloads the development page when the page's own load is cut by a transport error.
 // Opening the browser is fire-and-forget and the server's readiness is a port probe, so a server that restarts
 // while the page loads (a daemon relaunch, a rebuild) left a blank page that only a manual reload fixed.
 type loadGuard struct {
@@ -70,9 +70,9 @@ func (g *loadGuard) SetOrigin(rawURL string) {
 	g.mu.Unlock()
 }
 
-// Failed receives every failed request; only a transient failure of the app's own origin schedules a reload.
-func (g *loadGuard) Failed(rawURL, errText string) {
-	if !transient(errText) {
+// Failed receives every failed request; only a transient failure of the page's own load on the app's origin schedules a reload.
+func (g *loadGuard) Failed(rawURL string, kind network.ResourceType, errText string) {
+	if !pageLoad(kind) || !transient(errText) {
 		return
 	}
 	g.mu.Lock()
@@ -117,6 +117,21 @@ func transient(errText string) bool {
 	return false
 }
 
+// pageLoad: only the resources of loading the page; the open app's own requests (fetch, events) are its business (offline-first).
+func pageLoad(kind network.ResourceType) bool {
+	switch kind {
+	case network.ResourceTypeDocument,
+		network.ResourceTypeScript,
+		network.ResourceTypeStylesheet,
+		network.ResourceTypeFont,
+		network.ResourceTypeImage,
+		network.ResourceTypeManifest:
+		return true
+	default:
+		return false
+	}
+}
+
 // installLoadGuard listens to the page's failed requests for the life of the browser context.
 func (b *DevBrowser) installLoadGuard() {
 	g := newLoadGuard(loadGuardDeps{
@@ -143,7 +158,7 @@ func (b *DevBrowser) installLoadGuard() {
 			u := urls[ev.RequestID]
 			delete(urls, ev.RequestID)
 			mu.Unlock()
-			g.Failed(u, ev.ErrorText)
+			g.Failed(u, ev.Type, ev.ErrorText)
 		}
 	})
 }

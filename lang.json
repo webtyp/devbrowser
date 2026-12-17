@@ -23,6 +23,7 @@
     "fullpage": ["página completa", "整页", "पूरा पेज", "الصفحة كاملة", "página inteira", "page entière", "ganze Seite", "вся страница"],
     "https": ["https", "https", "https", "https", "https", "https", "https", "https"],
     "is": ["está", "正在", "है", "لا يزال", "está", "est", "ist", "всё ещё"],
+    "keep": ["mantener", "保留", "रखें", "احتفظ", "manter", "conserver", "behalten", "сохранить"],
     "limit": ["límite", "限制", "सीमा", "الحد", "limite", "limite", "Limit", "лимит"],
     "lines": ["líneas", "行", "पंक्तियाँ", "الأسطر", "linhas", "lignes", "Zeilen", "строки"],
     "mode": ["modo", "模式", "मोड", "الوضع", "modo", "mode", "Modus", "режим"],

@@ -33,6 +33,36 @@ type headlessState struct {
 	Port    int    `json:"port"`
 	PID     int    `json:"pid"`
 	DataDir string `json:"data_dir"`
+	// Flags are the switches the process was started with (sharedHeadlessFlags): a Chrome another version of this
+	// package started with other switches is replaced, never reused.
+	Flags []string `json:"flags"`
+}
+
+// sharedHeadlessFlags are the switches of the shared headless Chrome, besides its port and profile.
+var sharedHeadlessFlags = []string{
+	"--headless=new",
+	"--no-sandbox",
+	"--disable-gpu",
+	"--disable-dev-shm-usage",
+	"--ignore-certificate-errors",
+	"--no-first-run",
+	"--no-default-browser-check",
+	// A test that opens the camera gets Chrome's own moving test picture, with no permission prompt: the
+	// same run on every machine, with or without a webcam. The headed dev browser keeps the real camera.
+	"--use-fake-ui-for-media-stream",
+	"--use-fake-device-for-media-stream",
+}
+
+func sameFlags(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
 }
 
 // HeadlessLease holds a slot and an isolated incognito BrowserContext on the shared headless Chrome.
@@ -213,8 +243,14 @@ func ensureSharedHeadless(ctx context.Context, dir string) (string, error) {
 
 	statePath := filepath.Join(dir, "chrome.json")
 	if st, err := readHeadlessState(statePath); err == nil && st.Port > 0 {
-		if ws := probeDevToolsWS(st.Port); ws != "" {
+		ws := probeDevToolsWS(st.Port)
+		if ws != "" && sameFlags(st.Flags, sharedHeadlessFlags) {
 			return ws, nil
+		}
+		if ws != "" && st.PID > 0 { // started with other switches: replaced
+			if proc, err := os.FindProcess(st.PID); err == nil {
+				_ = proc.Kill()
+			}
 		}
 		if st.DataDir != "" {
 			_ = os.RemoveAll(st.DataDir)
@@ -231,23 +267,12 @@ func ensureSharedHeadless(ctx context.Context, dir string) (string, error) {
 	}
 
 	chromeBin := ResolveChromeExecPath()
-	args := []string{
-		"--headless=new",
-		"--no-sandbox",
-		"--disable-gpu",
-		"--disable-dev-shm-usage",
-		"--ignore-certificate-errors",
-		"--no-first-run",
-		"--no-default-browser-check",
-		// A test that opens the camera gets Chrome's own moving test picture, with no permission prompt: the
-		// same run on every machine, with or without a webcam. The headed dev browser keeps the real camera.
-		"--use-fake-ui-for-media-stream",
-		"--use-fake-device-for-media-stream",
+	args := append(append([]string(nil), sharedHeadlessFlags...),
 		"--remote-debugging-address=127.0.0.1",
-		"--remote-debugging-port=" + strconv.Itoa(port),
-		"--user-data-dir=" + dataDir,
+		"--remote-debugging-port="+strconv.Itoa(port),
+		"--user-data-dir="+dataDir,
 		"about:blank",
-	}
+	)
 	cmd := exec.Command(chromeBin, args...)
 	cmd.SysProcAttr = detachSysProcAttr()
 	cmd.Stdout = io.Discard
@@ -278,7 +303,7 @@ func ensureSharedHeadless(ctx context.Context, dir string) (string, error) {
 		return "", errors.New("devbrowser: shared headless Chrome did not expose DevTools in time")
 	}
 
-	st := headlessState{WSURL: wsURL, Port: port, PID: cmd.Process.Pid, DataDir: dataDir}
+	st := headlessState{WSURL: wsURL, Port: port, PID: cmd.Process.Pid, DataDir: dataDir, Flags: sharedHeadlessFlags}
 	if b, err := json.Marshal(st); err == nil {
 		_ = os.WriteFile(statePath, b, 0o600)
 	}
