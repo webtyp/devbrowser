@@ -6,7 +6,7 @@ require webtyp.com/screenshot v0.0.2
 
 require (
 	webtyp.com/context v0.0.23
-	webtyp.com/device v0.1.5
+	webtyp.com/device v0.1.6
 	webtyp.com/filepath v0.1.3
 	webtyp.com/fmt v1.0.4
 	webtyp.com/json v0.5.40
