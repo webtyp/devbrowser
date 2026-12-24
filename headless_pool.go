@@ -23,7 +23,7 @@ const (
 	// headlessMemPerSlotGB is the conservative RAM budget per concurrent browser context (incl. test server).
 	headlessMemPerSlotGB = 0.6
 	headlessCPUsPerSlot  = 2
-	headlessMaxSlots     = 4
+	headlessMaxSlots     = 8
 	headlessStartTimeout = 15 * time.Second
 	headlessPollInterval = 50 * time.Millisecond
 )
@@ -112,6 +112,10 @@ func HeadlessSlots() int {
 	if err != nil {
 		return 1
 	}
+	return headlessSlotsFor(p)
+}
+
+func headlessSlotsFor(p device.Profile) int {
 	n := p.Slots(headlessMemPerSlotGB, headlessCPUsPerSlot)
 	if n < 1 {
 		return 1

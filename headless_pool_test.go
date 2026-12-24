@@ -5,7 +5,26 @@ import (
 	"testing"
 
 	"webtyp.com/devbrowser/chromedp"
+	"webtyp.com/device"
 )
+
+func TestHeadlessSlotsFor_DynamicUpToCap(t *testing.T) {
+	cases := []struct {
+		name    string
+		profile device.Profile
+		want    int
+	}{
+		{name: "minimal", profile: device.Profile{Cores: 2, AvailableMemoryGB: 1.0}, want: 1},
+		{name: "medium_host", profile: device.Profile{Cores: 16, AvailableMemoryGB: 6.0}, want: 8},
+		{name: "large_host_capped", profile: device.Profile{Cores: 64, AvailableMemoryGB: 64.0}, want: headlessMaxSlots},
+		{name: "low_ram_clamps_to_1", profile: device.Profile{Cores: 16, AvailableMemoryGB: 0.2}, want: 1},
+	}
+	for _, tc := range cases {
+		if got := headlessSlotsFor(tc.profile); got != tc.want {
+			t.Errorf("%s: headlessSlotsFor(%+v) = %d, want %d", tc.name, tc.profile, got, tc.want)
+		}
+	}
+}
 
 func TestAcquireHeadless_ReusesSingleChromeWithIsolatedContexts(t *testing.T) {
 	t.Setenv("WEBTYP_CHROME_POOL_DIR", t.TempDir())
