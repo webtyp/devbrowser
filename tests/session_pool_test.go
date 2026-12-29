@@ -216,3 +216,42 @@ func TestSessionPool_OpenPortURLDoesNotOverwriteOtherPortTab(t *testing.T) {
 	// SaveGeometry on a pool session (DB == nil) must never panic when promoted to visible.
 	b.SaveGeometry(100, 50, 1280, 800)
 }
+
+func TestSessionPool_HumanWindowsSeparateByDefaultAndTabbedOptIn(t *testing.T) {
+	pool := devbrowser.NewSessionPool(devbrowser.PoolDeps{TestMode: true})
+	defer pool.CloseAll()
+
+	dirA := t.TempDir()
+	dirB := t.TempDir()
+
+	// Default (HumanWindowSeparate): each project port gets its own visible *DevBrowser and profile.
+	if err := pool.ShowHumanWindow(devbrowser.HumanWindowRequest{
+		Port: "18080", ProfileDir: dirA, Mode: devbrowser.HumanWindowSeparate,
+	}); err != nil {
+		t.Fatalf("ShowHumanWindow A: %v", err)
+	}
+	if err := pool.ShowHumanWindow(devbrowser.HumanWindowRequest{
+		Port: "18081", ProfileDir: dirB, Mode: devbrowser.HumanWindowSeparate,
+	}); err != nil {
+		t.Fatalf("ShowHumanWindow B: %v", err)
+	}
+
+	bA := pool.HumanBrowserFor("18080", dirA)
+	bB := pool.HumanBrowserFor("18081", dirB)
+	if bA == bB {
+		t.Fatal("default HumanWindowSeparate must create distinct browser windows per project port")
+	}
+	if bA.ProfileDir == bB.ProfileDir {
+		t.Fatalf("distinct projects must not share Chrome profile dir: %q", bA.ProfileDir)
+	}
+
+	// Opt-in (--tabs / HumanWindowTabbed): shares one tabbed *DevBrowser.
+	if err := pool.ShowHumanWindow(devbrowser.HumanWindowRequest{
+		Port: "18082", Mode: devbrowser.HumanWindowTabbed,
+	}); err != nil {
+		t.Fatalf("ShowHumanWindow tabbed: %v", err)
+	}
+	if pool.HumanTabbedBrowser() == bA || pool.HumanTabbedBrowser() == bB {
+		t.Fatal("tabbed human browser must stay separate from dedicated project windows")
+	}
+}

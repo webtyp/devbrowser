@@ -19,15 +19,36 @@ import (
 // DefaultSessionID is used when an MCP caller does not supply an Mcp-Session-Id header.
 const DefaultSessionID = "default"
 
+// HumanWindowMode controls whether `webtyp dev` opens a separate visible Chrome
+// window per project (default) or shares one tabbed Chrome window (--tabs).
+type HumanWindowMode uint8
+
+const (
+	// HumanWindowSeparate opens one dedicated visible Chrome window per project.
+	HumanWindowSeparate HumanWindowMode = iota
+	// HumanWindowTabbed shares one visible Chrome window across projects as tabs (opt-in --tabs).
+	HumanWindowTabbed
+)
+
+// HumanWindowRequest describes a developer's request to show a project in a visible Chrome window.
+type HumanWindowRequest struct {
+	Port       string
+	HTTPS      bool
+	InitialURL string
+	ProfileDir string // project root for WithProfile; empty falls back to PoolDeps.RootDir
+	Locator    SourceLocator
+	Mode       HumanWindowMode
+}
+
 // PoolDeps configures a SessionPool.
 type PoolDeps struct {
 	UI                      UserInterface
-	DB                      Store // used only for the visible human window; headless agent sessions stay isolated
+	DB                      Store // used only for visible human window preferences; headless agent sessions stay isolated
 	ExitChan                chan bool
 	TrustDevCertSPKI        string
 	ResolveTrustDevCertSPKI func() (string, error)
 	Log                     func(message ...any)
-	RootDir                 string // optional persistent Chrome profile root for the visible human window
+	RootDir                 string // optional fallback Chrome profile root for visible human windows
 	TestMode                bool   // skip launching real Chrome processes in tests
 }
 
@@ -39,14 +60,16 @@ type sessionEntry struct {
 
 // SessionPool manages independent browser sessions per MCP client (headless by
 // default, sharing one headless Chrome process via isolated BrowserContexts)
-// alongside an optional visible browser window for the human developer.
+// alongside visible browser windows for the human developer (one window per
+// project by default, or one tabbed window when HumanWindowTabbed is requested).
 type SessionPool struct {
 	deps PoolDeps
 
-	mu       sync.Mutex
-	sessions map[string]*sessionEntry
-	human    *DevBrowser
-	closed   bool
+	mu          sync.Mutex
+	sessions    map[string]*sessionEntry
+	humanByPort map[string]*DevBrowser // separate visible Chrome window per project port (default)
+	humanTabbed *DevBrowser            // shared tabbed visible Chrome window (opt-in --tabs)
+	closed      bool
 
 	headlessMu      sync.Mutex
 	headlessCmd     *exec.Cmd
@@ -59,8 +82,9 @@ type SessionPool struct {
 // NewSessionPool creates a SessionPool with no Chrome launched yet (lazy start).
 func NewSessionPool(deps PoolDeps) *SessionPool {
 	return &SessionPool{
-		deps:     deps,
-		sessions: make(map[string]*sessionEntry),
+		deps:        deps,
+		sessions:    make(map[string]*sessionEntry),
+		humanByPort: make(map[string]*DevBrowser),
 	}
 }
 
@@ -119,18 +143,13 @@ func (p *SessionPool) SessionFor(sessionID string) *DevBrowser {
 	return b
 }
 
-// HumanBrowser returns the dedicated visible *DevBrowser for the human developer
-// (e.g. opened via `webtyp dev`), creating it lazily.
-func (p *SessionPool) HumanBrowser() *DevBrowser {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-
-	if p.human != nil {
-		return p.human
+func (p *SessionPool) newVisibleHumanBrowser(profileRoot string) *DevBrowser {
+	if profileRoot == "" {
+		profileRoot = p.deps.RootDir
 	}
 	var opts []Option
-	if p.deps.RootDir != "" {
-		opts = append(opts, WithProfile(p.deps.RootDir))
+	if profileRoot != "" {
+		opts = append(opts, WithProfile(profileRoot))
 	}
 	b := New(p.deps.UI, p.deps.DB, p.deps.ExitChan, opts...)
 	b.SetHeadless(false)
@@ -140,8 +159,34 @@ func (p *SessionPool) HumanBrowser() *DevBrowser {
 	if p.deps.Log != nil {
 		b.SetLog(p.deps.Log)
 	}
-	p.human = b
 	return b
+}
+
+// HumanBrowserFor returns the dedicated visible *DevBrowser for port (creating
+// it lazily with its own Chrome profile so projects never share tabs or collide).
+func (p *SessionPool) HumanBrowserFor(port, profileRoot string) *DevBrowser {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	if b, ok := p.humanByPort[port]; ok {
+		return b
+	}
+	b := p.newVisibleHumanBrowser(profileRoot)
+	p.humanByPort[port] = b
+	return b
+}
+
+// HumanTabbedBrowser returns the shared tabbed visible *DevBrowser used only
+// when the developer explicitly opts into `--tabs` (HumanWindowTabbed).
+func (p *SessionPool) HumanTabbedBrowser() *DevBrowser {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	if p.humanTabbed != nil {
+		return p.humanTabbed
+	}
+	p.humanTabbed = p.newVisibleHumanBrowser(p.deps.RootDir)
+	return p.humanTabbed
 }
 
 // OpenForSession ensures sessionID's browser has a tab open on port (headless
@@ -191,30 +236,89 @@ func (p *SessionPool) CurrentURLForPort(port string) string {
 	return ""
 }
 
-// ShowHumanWindow opens or focuses the visible human browser on port (at
-// initialURL when non-empty and matching port). Agent headless sessions are
-// left completely untouched.
-func (p *SessionPool) ShowHumanWindow(port string, https bool, initialURL string, locator SourceLocator) error {
-	h := p.HumanBrowser()
-	if locator != nil {
-		h.SetSourceLocator(locator)
+// HasHumanWindow reports whether a visible human window is currently open for port.
+func (p *SessionPool) HasHumanWindow(port string) bool {
+	if port == "" {
+		return false
 	}
-	return h.OpenPortURL(port, https, initialURL)
+	p.mu.Lock()
+	dedicated := p.humanByPort[port]
+	tabbed := p.humanTabbed
+	p.mu.Unlock()
+
+	if dedicated != nil && dedicated.IsOpen() {
+		return true
+	}
+	if tabbed != nil && tabbed.IsOpen() && tabbed.hasTabOnPort(port) {
+		return true
+	}
+	return false
 }
 
-// HideHumanWindow closes the tab for port in the human visible browser (and
-// closes the visible window when no other project tabs remain).
+// ShowHumanWindow opens or focuses a visible human browser for req.Port.
+// By default (HumanWindowSeparate) each project gets its own Chrome window;
+// HumanWindowTabbed (--tabs) shares a single tabbed Chrome window.
+// Agent headless sessions are left completely untouched.
+func (p *SessionPool) ShowHumanWindow(req HumanWindowRequest) error {
+	var h *DevBrowser
+	if req.Mode == HumanWindowTabbed {
+		h = p.HumanTabbedBrowser()
+	} else {
+		h = p.HumanBrowserFor(req.Port, req.ProfileDir)
+	}
+	if req.Locator != nil {
+		h.SetSourceLocator(req.Locator)
+	}
+	return h.OpenPortURL(req.Port, req.HTTPS, req.InitialURL)
+}
+
+// HideHumanWindow closes the visible human window (or tab in --tabs mode) for
+// port, or all visible human windows when port is "". Agent headless sessions
+// are untouched.
 func (p *SessionPool) HideHumanWindow(port string) error {
-	p.mu.Lock()
-	h := p.human
-	p.mu.Unlock()
-	if h == nil {
-		return nil
-	}
 	if port == "" {
-		return h.CloseBrowser()
+		p.mu.Lock()
+		windows := make([]*DevBrowser, 0, len(p.humanByPort)+1)
+		for k, b := range p.humanByPort {
+			windows = append(windows, b)
+			delete(p.humanByPort, k)
+		}
+		tabbed := p.humanTabbed
+		p.humanTabbed = nil
+		p.mu.Unlock()
+
+		var errs []error
+		for _, b := range windows {
+			if err := b.CloseBrowser(); err != nil {
+				errs = append(errs, err)
+			}
+		}
+		if tabbed != nil {
+			if err := tabbed.CloseBrowser(); err != nil {
+				errs = append(errs, err)
+			}
+		}
+		return errors.Join(errs...)
 	}
-	return h.ClosePort(port)
+
+	p.mu.Lock()
+	dedicated := p.humanByPort[port]
+	delete(p.humanByPort, port)
+	tabbed := p.humanTabbed
+	p.mu.Unlock()
+
+	var errs []error
+	if dedicated != nil {
+		if err := dedicated.CloseBrowser(); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	if tabbed != nil {
+		if err := tabbed.ClosePort(port); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // ShowWindow promotes ONLY sessionID's browser to a visible Chrome window at
@@ -317,8 +421,8 @@ func (p *SessionPool) HideWindow(sessionID string) (string, error) {
 	return "Browser returned to headless mode.", nil
 }
 
-// ReloadPort reloads every open session (all MCP sessions + the human visible
-// window) that has a tab on port.
+// ReloadPort quietly reloads every open session and visible human window that
+// has a tab on port, without opening new tabs or stealing focus.
 func (p *SessionPool) ReloadPort(port string) error {
 	var errs []error
 	for _, b := range p.allBrowsers() {
@@ -332,15 +436,35 @@ func (p *SessionPool) ReloadPort(port string) error {
 	return errors.Join(errs...)
 }
 
-// ClosePort closes every tab belonging to port across all MCP sessions and the
-// human visible browser.
+// ClosePort closes every tab/window belonging to port across all MCP sessions
+// and visible human windows.
 func (p *SessionPool) ClosePort(port string) error {
 	var errs []error
-	for _, b := range p.allBrowsers() {
+	p.mu.Lock()
+	dedicated := p.humanByPort[port]
+	delete(p.humanByPort, port)
+	tabbed := p.humanTabbed
+	sessions := make([]*DevBrowser, 0, len(p.sessions))
+	for _, e := range p.sessions {
+		sessions = append(sessions, e.browser)
+	}
+	p.mu.Unlock()
+
+	for _, b := range sessions {
 		if !b.IsOpen() {
 			continue
 		}
 		if err := b.ClosePort(port); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	if dedicated != nil && dedicated.IsOpen() {
+		if err := dedicated.CloseBrowser(); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	if tabbed != nil && tabbed.IsOpen() {
+		if err := tabbed.ClosePort(port); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -374,7 +498,7 @@ func (p *SessionPool) SessionCount() int {
 	return len(p.sessions)
 }
 
-// CloseAll closes every MCP session, closes the human visible window, and
+// CloseAll closes every MCP session, closes all visible human windows, and
 // terminates the pool's shared headless Chrome process.
 func (p *SessionPool) CloseAll() error {
 	p.mu.Lock()
@@ -384,8 +508,15 @@ func (p *SessionPool) CloseAll() error {
 		entries = append(entries, e)
 	}
 	p.sessions = make(map[string]*sessionEntry)
-	human := p.human
-	p.human = nil
+	humanWindows := make([]*DevBrowser, 0, len(p.humanByPort)+1)
+	for k, b := range p.humanByPort {
+		humanWindows = append(humanWindows, b)
+		delete(p.humanByPort, k)
+	}
+	if p.humanTabbed != nil {
+		humanWindows = append(humanWindows, p.humanTabbed)
+		p.humanTabbed = nil
+	}
 	p.mu.Unlock()
 
 	var errs []error
@@ -395,8 +526,8 @@ func (p *SessionPool) CloseAll() error {
 		}
 		close(e.exitChan)
 	}
-	if human != nil {
-		if err := human.CloseBrowser(); err != nil {
+	for _, h := range humanWindows {
+		if err := h.CloseBrowser(); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -407,12 +538,15 @@ func (p *SessionPool) CloseAll() error {
 func (p *SessionPool) allBrowsers() []*DevBrowser {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	out := make([]*DevBrowser, 0, len(p.sessions)+1)
+	out := make([]*DevBrowser, 0, len(p.sessions)+len(p.humanByPort)+1)
 	for _, e := range p.sessions {
 		out = append(out, e.browser)
 	}
-	if p.human != nil {
-		out = append(out, p.human)
+	for _, h := range p.humanByPort {
+		out = append(out, h)
+	}
+	if p.humanTabbed != nil {
+		out = append(out, p.humanTabbed)
 	}
 	return out
 }
@@ -512,12 +646,20 @@ func (p *SessionPool) resolveSelectionTarget(b *DevBrowser) *DevBrowser {
 	}
 
 	p.mu.Lock()
-	h := p.human
-	p.mu.Unlock()
-	if h == nil || !h.IsOpen() {
-		return b
+	var h *DevBrowser
+	if port != "" {
+		if dedicated := p.humanByPort[port]; dedicated != nil && dedicated.IsOpen() {
+			h = dedicated
+		}
 	}
-	if port != "" && !h.hasTabOnPort(port) {
+	if h == nil && p.humanTabbed != nil && p.humanTabbed.IsOpen() {
+		if port == "" || p.humanTabbed.hasTabOnPort(port) {
+			h = p.humanTabbed
+		}
+	}
+	p.mu.Unlock()
+
+	if h == nil {
 		return b
 	}
 	if locator != nil {
