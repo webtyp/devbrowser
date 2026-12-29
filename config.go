@@ -15,6 +15,10 @@ const (
 
 // LoadConfig loads all browser configuration from the store
 func (b *DevBrowser) LoadConfig() {
+	if b.DB == nil {
+		b.AutoStart = true
+		return
+	}
 	// Load auto-start setting
 	if val, err := b.DB.Get(StoreKeyBrowserAutostart); err == nil && val != "" {
 		// Handle legacy values: convert "true"/"false" to "t"/"f"
@@ -64,6 +68,9 @@ func (b *DevBrowser) LoadConfig() {
 
 // SaveConfig saves all browser configuration to the store
 func (b *DevBrowser) SaveConfig() error {
+	if b.DB == nil {
+		return nil
+	}
 	// Save position
 	if err := b.DB.Set(StoreKeyBrowserPosition, b.Position); err != nil {
 		return err

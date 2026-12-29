@@ -61,7 +61,9 @@ func (b *DevBrowser) GetManagementTools() []mcp.Tool {
 					if err := b.applyDeviceEmulation(); err != nil {
 						return nil, err
 					}
-					b.UI.RefreshUI()
+					if b.UI != nil {
+						b.UI.RefreshUI()
+					}
 
 					// Read back dimensions dynamically
 					if err := chromedp.Run(b.Ctx,

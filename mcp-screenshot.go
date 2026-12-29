@@ -34,9 +34,12 @@ func (b *DevBrowser) GetScreenshotTools() []mcp.Tool {
 					return nil, fmt.Errorf("Screenshot capture returned empty buffer")
 				}
 
-				// Write PNG image to clipboard
-				if err := writeToClipboard(res.ImageData); err != nil {
-					b.Logger(fmt.Sprintf("Failed to copy screenshot to clipboard: %v", err))
+				// Write PNG image to clipboard only for visible windows — headless agents
+				// must never overwrite the human developer's clipboard.
+				if !b.Headless {
+					if err := writeToClipboard(res.ImageData); err != nil {
+						b.Logger(fmt.Sprintf("Failed to copy screenshot to clipboard: %v", err))
+					}
 				}
 
 				// Build visual context report (what AI "sees" without image bytes)

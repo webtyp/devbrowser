@@ -100,7 +100,46 @@ func profileLocked(dir string) bool {
 }
 
 func (h *DevBrowser) CreateBrowserContext() error {
+	h.Mu.Lock()
 	h.shutdownChrome()
+	headless := h.Headless
+	sharedWS := h.sharedAllocWS
+	h.Mu.Unlock()
+
+	errLog := chromedp.WithErrorf(func(format string, args ...any) {
+		// Chrome sends new CDP enum values before cdproto is updated.
+		// These unmarshal errors are harmless — suppress them to avoid
+		// corrupting the TUI via stderr.
+		if strings.HasPrefix(format, "could not unmarshal event") {
+			return
+		}
+		if h.Log != nil {
+			h.Log("ERROR:", fmt.Sprintf(format, args...))
+		}
+	})
+
+	if headless && sharedWS != nil {
+		wsURL, err := sharedWS()
+		if err != nil {
+			return err
+		}
+		allocCtx, allocCancel := chromedp.NewRemoteAllocator(context.Background(), wsURL)
+		ctx, cancel := chromedp.NewContext(allocCtx,
+			chromedp.WithNewBrowserContext(),
+			errLog,
+		)
+		h.Mu.Lock()
+		h.remoteMode = true
+		h.DevToolsReserved = false
+		h.rootCtx = ctx
+		h.Ctx = ctx
+		h.Cancel = cancel
+		h.mainTab = &browserTab{ctx: ctx}
+		h.active.Store(h.mainTab)
+		h.AllocCancel = allocCancel
+		h.Mu.Unlock()
+		return nil
+	}
 
 	opts := h.buildAllocatorOptions()
 
@@ -111,23 +150,16 @@ func (h *DevBrowser) CreateBrowserContext() error {
 	}
 
 	allocCtx, allocCancel := chromedp.NewExecAllocator(context.Background(), opts...)
-	ctx, cancel := chromedp.NewContext(allocCtx,
-		chromedp.WithErrorf(func(format string, args ...any) {
-			// Chrome sends new CDP enum values before cdproto is updated.
-			// These unmarshal errors are harmless — suppress them to avoid
-			// corrupting the TUI via stderr.
-			if strings.HasPrefix(format, "could not unmarshal event") {
-				return
-			}
-			h.Log("ERROR:", fmt.Sprintf(format, args...))
-		}),
-	)
+	ctx, cancel := chromedp.NewContext(allocCtx, errLog)
+	h.Mu.Lock()
+	h.remoteMode = false
 	h.rootCtx = ctx
 	h.Ctx = ctx
 	h.Cancel = cancel
 	h.mainTab = &browserTab{ctx: ctx}
 	h.active.Store(h.mainTab)
 	h.AllocCancel = allocCancel
+	h.Mu.Unlock()
 
 	return nil
 }

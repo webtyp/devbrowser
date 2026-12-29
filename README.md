@@ -281,3 +281,11 @@ The `browser_save_screenshot` tool is designed to produce durable documentation 
    ```markdown
    <img src="docs/img/badges.png">
    ```
+
+### Multi-agent headless sessions (`SessionPool`)
+
+`devbrowser.NewSessionPool(PoolDeps)` isolates concurrent MCP clients by `ctx.Value(mcp.CtxKeySessionID)`. Each session gets its own headless incognito `BrowserContext` on one shared headless Chrome process pinned to the local dev certificate (`FlagSPKIList`) — separate tabs, cookies, storage, viewport emulation, and console/network/error buffers, without overwriting the OS clipboard.
+
+- `browser_show_window` promotes **only** the calling agent's session to a visible Chrome window at its current URL and viewport so the developer can watch live and `Alt+click`.
+- `browser_hide_window` (or closing the window manually) returns that session to headless mode without affecting other agents.
+- `ShowHumanWindow` / `HideHumanWindow` manage a separate visible window for `webtyp dev` that lands on the project's current agent URL and shares `Alt+click` selections on the same port.

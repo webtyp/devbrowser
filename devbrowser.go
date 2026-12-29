@@ -140,6 +140,15 @@ type DevBrowser struct {
 
 	ProfileDir            string // "" = throwaway profile
 	profileFallbackReason string
+
+	// Shared headless allocator support (used by SessionPool).
+	// When Headless is true and sharedAllocWS is non-nil, CreateBrowserContext
+	// attaches an isolated BrowserContext on the shared headless Chrome instead
+	// of launching a dedicated OS process.
+	sharedAllocWS func() (string, error)
+	remoteMode    bool
+	openStop      chan struct{}
+	onManualClose func()
 }
 
 // Option configures the DevBrowser
@@ -382,14 +391,7 @@ func (b *DevBrowser) SetSourceLocator(l SourceLocator) {
 }
 
 // monitorBrowserClose monitors the browser context and updates state when browser is closed manually
-func (b *DevBrowser) monitorBrowserClose() {
-	b.Mu.Lock()
-	ctx := b.rootCtx
-	if ctx == nil {
-		ctx = b.Ctx
-	}
-	b.Mu.Unlock()
-
+func (b *DevBrowser) monitorBrowserClose(ctx context.Context) {
 	if ctx == nil {
 		return
 	}
@@ -397,12 +399,14 @@ func (b *DevBrowser) monitorBrowserClose() {
 	// Wait for context to be done (browser closed)
 	<-ctx.Done()
 
-	// Only handle if browser was marked as open (manual close by user). Report after releasing the lock: the
-	// logger and the UI call back into the browser.
+	// Only handle if this context is STILL the active browser and marked open (manual close by user).
+	// Report after releasing the lock: the logger and the UI call back into the browser.
 	b.Mu.Lock()
-	closedByUser := b.IsOpenFlag
+	closedByUser := b.IsOpenFlag && (b.rootCtx == ctx || b.Ctx == ctx)
 	if closedByUser {
 		b.IsOpenFlag = false
+		b.ready = false
+		b.rootCtx = nil
 		b.Ctx = nil
 		b.Cancel = nil
 	}
@@ -412,6 +416,12 @@ func (b *DevBrowser) monitorBrowserClose() {
 		b.Logger("Browser closed by user")
 		if b.UI != nil {
 			b.UI.RefreshUI()
+		}
+		b.Mu.Lock()
+		cb := b.onManualClose
+		b.Mu.Unlock()
+		if cb != nil {
+			cb()
 		}
 	}
 }

@@ -37,18 +37,26 @@ func (h *DevBrowser) Open(rawURL string) error {
 
 	h.IsOpenFlag = true
 	h.OpenedOnce = true
+	openStop := make(chan struct{})
+	h.openStop = openStop
+	exitCh := h.ExitChan
+	isHeadless := h.Headless
 	h.Mu.Unlock()
 
-	// Add listener for exit signal (only once per open session)
-	go func() {
-		<-h.ExitChan
-		h.CloseBrowser()
-	}()
+	// Add listener for exit signal (ends when this open session closes)
+	if exitCh != nil {
+		go func() {
+			select {
+			case <-exitCh:
+				h.CloseBrowser()
+			case <-openStop:
+			}
+		}()
+	}
 
 	go func() {
-		// Detect monitor size and apply constraints ONLY if not already configured.
-		// If configured, we respect the user's stored preferences (which might be manual resized).
-		if !h.SizeConfigured {
+		// Detect monitor size and apply constraints ONLY for visible windows.
+		if !isHeadless && !h.SizeConfigured {
 			h.DetectMonitorSize()
 			h.StartWithDetectedSize()
 		}
@@ -120,7 +128,13 @@ func (h *DevBrowser) Open(rawURL string) error {
 		h.ReadyChan <- true
 
 		// Monitor browser context for manual close
-		go h.monitorBrowserClose()
+		h.Mu.Lock()
+		monCtx := h.rootCtx
+		if monCtx == nil {
+			monCtx = h.Ctx
+		}
+		h.Mu.Unlock()
+		go h.monitorBrowserClose(monCtx)
 	}()
 
 	// Wait for start signal or error
@@ -132,10 +146,14 @@ func (h *DevBrowser) Open(rawURL string) error {
 	case <-h.ReadyChan:
 		h.Logger(h.StatusMessage())
 
-		// Start monitoring browser geometry changes
-		go h.monitorBrowserGeometry()
+		// Start monitoring browser geometry changes only for visible windows
+		if !isHeadless {
+			go h.monitorBrowserGeometry()
+		}
 
-		h.UI.RefreshUI()
+		if h.UI != nil {
+			h.UI.RefreshUI()
+		}
 		return nil
 	}
 }

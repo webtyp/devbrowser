@@ -19,31 +19,55 @@ func (h *DevBrowser) shutdownChrome() {
 	// Without a browser, chromedp's "allocated" channel is a one-token
 	// semaphore: chromedp.Cancel would take the token and h.Cancel below would
 	// then wait for a second one forever.
+	if h.openStop != nil {
+		close(h.openStop)
+		h.openStop = nil
+	}
 	closeRoot := h.rootCtx
 	if closeRoot == nil {
 		closeRoot = h.Ctx
 	}
-	if closeRoot != nil {
-		if c := chromedp.FromContext(closeRoot); c != nil && c.Browser != nil {
-			closeCtx, closeCancel := context.WithTimeout(closeRoot, gracefulCloseTimeout)
-			_ = chromedp.Cancel(closeCtx)
-			closeCancel()
-		}
+	if h.remoteMode {
+		// Shared headless Chrome: cancel this BrowserContext FIRST so chromedp
+		// sends Target.closeTarget + Target.disposeBrowserContext over the open
+		// allocator WebSocket, then close the remote allocator (never Browser.close).
+		h.remoteMode = false
 		h.rootCtx = nil
 		h.Ctx = nil
-	}
-	// The allocator goes BEFORE the context cancel. When the graceful close
-	// fails, chromedp has already marked the browser as closing itself and
-	// returns without killing it; the context cancel then waits for the
-	// process to exit, forever. Cancelling the allocator kills a Chrome that is
-	// still alive (a no-op when it already exited), so the wait below ends.
-	if h.AllocCancel != nil {
-		h.AllocCancel()
-		h.AllocCancel = nil
-	}
-	if h.Cancel != nil {
-		h.Cancel()
-		h.Cancel = nil
+		for _, t := range h.extraTabs {
+			t.cancel()
+		}
+		if h.Cancel != nil {
+			h.Cancel()
+			h.Cancel = nil
+		}
+		if h.AllocCancel != nil {
+			h.AllocCancel()
+			h.AllocCancel = nil
+		}
+	} else {
+		if closeRoot != nil {
+			if c := chromedp.FromContext(closeRoot); c != nil && c.Browser != nil {
+				closeCtx, closeCancel := context.WithTimeout(closeRoot, gracefulCloseTimeout)
+				_ = chromedp.Cancel(closeCtx)
+				closeCancel()
+			}
+			h.rootCtx = nil
+			h.Ctx = nil
+		}
+		// The allocator goes BEFORE the context cancel. When the graceful close
+		// fails, chromedp has already marked the browser as closing itself and
+		// returns without killing it; the context cancel then waits for the
+		// process to exit, forever. Cancelling the allocator kills a Chrome that is
+		// still alive (a no-op when it already exited), so the wait below ends.
+		if h.AllocCancel != nil {
+			h.AllocCancel()
+			h.AllocCancel = nil
+		}
+		if h.Cancel != nil {
+			h.Cancel()
+			h.Cancel = nil
+		}
 	}
 	// Each extra tab derives from Ctx, so the cancel above already closed it.
 	for _, t := range h.extraTabs {
@@ -72,7 +96,9 @@ func (h *DevBrowser) CloseBrowser() error {
 
 	if wasOpen {
 		h.Logger(status)
-		h.UI.RefreshUI()
+		if h.UI != nil {
+			h.UI.RefreshUI()
+		}
 	}
 	return nil
 }
