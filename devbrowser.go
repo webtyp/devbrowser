@@ -304,12 +304,13 @@ func (b *DevBrowser) NavigateToURL(url string) error {
 }
 
 func (b *DevBrowser) CurrentURL() (string, error) {
-	if b.Ctx == nil {
+	ctx := b.toolCtx()
+	if ctx == nil {
 		return "", errors.New("context not initialized")
 	}
 
 	var url string
-	if err := chromedp.Run(b.Ctx, chromedp.Location(&url)); err != nil {
+	if err := chromedp.Run(ctx, chromedp.Location(&url)); err != nil {
 		return "", err
 	}
 	return url, nil

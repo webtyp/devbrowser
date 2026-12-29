@@ -199,16 +199,7 @@ func (p *SessionPool) ShowHumanWindow(port string, https bool, initialURL string
 	if locator != nil {
 		h.SetSourceLocator(locator)
 	}
-	if err := h.OpenPort(port, https); err != nil {
-		return err
-	}
-	if initialURL != "" && tabPort(initialURL) == port && !h.TestMode {
-		cur, _ := h.CurrentURL()
-		if cur != initialURL {
-			_ = h.NavigateToURL(initialURL)
-		}
-	}
-	return nil
+	return h.OpenPortURL(port, https, initialURL)
 }
 
 // HideHumanWindow closes the tab for port in the human visible browser (and
@@ -586,6 +577,7 @@ func (p *SessionPool) ensureSharedHeadlessWS() (string, error) {
 
 	args := []string{
 		"--headless=new",
+		"--window-size=1280,800",
 		"--no-sandbox",
 		"--disable-gpu",
 		"--disable-dev-shm-usage",

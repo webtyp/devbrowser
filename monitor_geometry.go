@@ -90,19 +90,33 @@ func (b *DevBrowser) checkAndSaveGeometry() {
 func (b *DevBrowser) SaveGeometry(x, y, width, height int64) {
 	newWidth := int(width)
 	newHeight := int(height)
-
 	newPosition := strconv.FormatInt(x, 10) + "," + strconv.FormatInt(y, 10)
-	if newPosition != b.Position {
-		b.Position = newPosition
-		b.DB.Set(StoreKeyBrowserPosition, b.Position)
-	}
 
-	if (newWidth != b.Width && newWidth > 0) || (newHeight != b.Height && newHeight > 0) {
+	b.Mu.Lock()
+	db := b.DB
+	posChanged := newPosition != b.Position
+	if posChanged {
+		b.Position = newPosition
+	}
+	sizeChanged := (newWidth != b.Width && newWidth > 0) || (newHeight != b.Height && newHeight > 0)
+	if sizeChanged {
 		b.Width = newWidth
 		b.Height = newHeight
 		b.SizeConfigured = true
-		b.DB.Set(StoreKeyBrowserSize, fmt.Sprintf("%d,%d", b.Width, b.Height))
+	}
+	pos := b.Position
+	w, h := b.Width, b.Height
+	b.Mu.Unlock()
+
+	if db == nil {
+		return
+	}
+	if posChanged {
+		_ = db.Set(StoreKeyBrowserPosition, pos)
+	}
+	if sizeChanged {
+		_ = db.Set(StoreKeyBrowserSize, fmt.Sprintf("%d,%d", w, h))
 		// Save position together with size so both keys are always in sync.
-		b.DB.Set(StoreKeyBrowserPosition, b.Position)
+		_ = db.Set(StoreKeyBrowserPosition, pos)
 	}
 }

@@ -166,3 +166,53 @@ func TestSessionPool_TwoConcurrentHeadlessSessions(t *testing.T) {
 		t.Fatalf("session B broken after closing A: %s", resBAfter.Content)
 	}
 }
+
+func TestSessionPool_OpenPortURLDoesNotOverwriteOtherPortTab(t *testing.T) {
+	srv1 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		fmt.Fprint(w, `<!doctype html><html><body><h1 id="p">Srv1</h1></body></html>`)
+	}))
+	defer srv1.Close()
+	srv2 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		fmt.Fprintf(w, `<!doctype html><html><body><h1 id="p">Srv2:%s</h1></body></html>`, r.URL.Path)
+	}))
+	defer srv2.Close()
+
+	u1, _ := url.Parse(srv1.URL)
+	u2, _ := url.Parse(srv2.URL)
+
+	pool := devbrowser.NewSessionPool(devbrowser.PoolDeps{})
+	defer pool.CloseAll()
+
+	// Use an isolated headless session to test OpenPortURL across two ports without popping a GUI window.
+	b := pool.SessionFor("human-sim")
+	if err := b.OpenPortURL(u1.Port(), false, srv1.URL+"/"); err != nil {
+		t.Fatalf("OpenPortURL port1: %v", err)
+	}
+	if err := b.OpenPortURL(u2.Port(), false, srv2.URL+"/detail"); err != nil {
+		t.Fatalf("OpenPortURL port2: %v", err)
+	}
+
+	// Active tab (CurrentURL) must be srv2/detail (so browser_show_window opens the active project, not the first one).
+	activeURL, err := b.CurrentURL()
+	if err != nil {
+		t.Fatalf("CurrentURL: %v", err)
+	}
+	if !strings.Contains(activeURL, ":"+u2.Port()+"/detail") {
+		t.Fatalf("CurrentURL = %q, want active tab on port %s/detail", activeURL, u2.Port())
+	}
+	// Switching back to port1 must still find srv1 intact (not overwritten with srv2).
+	if err := b.OpenPort(u1.Port(), false); err != nil {
+		t.Fatalf("OpenPort back to port1: %v", err)
+	}
+	backURL, err := b.CurrentURL()
+	if err != nil {
+		t.Fatalf("CurrentURL back on port1: %v", err)
+	}
+	if !strings.Contains(backURL, ":"+u1.Port()) {
+		t.Fatalf("port1 tab was overwritten to %q, want port %s", backURL, u1.Port())
+	}
+	// SaveGeometry on a pool session (DB == nil) must never panic when promoted to visible.
+	b.SaveGeometry(100, 50, 1280, 800)
+}

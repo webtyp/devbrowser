@@ -309,6 +309,13 @@ func tabPort(rawURL string) string {
 // already open with another project's tab, it opens a new tab (or focuses the
 // existing one for port) without touching other projects' tabs.
 func (b *DevBrowser) OpenPort(port string, https bool) error {
+	return b.OpenPortURL(port, https, "")
+}
+
+// OpenPortURL ensures a tab for port is open at rawURL (or scheme://localhost:port/
+// when rawURL is empty or on another port) and brings ONLY that tab to the front,
+// without ever navigating another project's tab.
+func (b *DevBrowser) OpenPortURL(port string, https bool, rawURL string) error {
 	if port == "" {
 		return nil
 	}
@@ -316,7 +323,9 @@ func (b *DevBrowser) OpenPort(port string, https bool) error {
 	if https {
 		scheme = "https"
 	}
-	rawURL := scheme + "://localhost:" + port + "/"
+	if rawURL == "" || tabPort(rawURL) != port {
+		rawURL = scheme + "://localhost:" + port + "/"
+	}
 
 	b.Mu.Lock()
 	open := b.IsOpenFlag && b.ready && b.Ctx != nil && b.Ctx.Err() == nil
@@ -346,6 +355,16 @@ func (b *DevBrowser) OpenPort(port string, https bool) error {
 	if existing != nil {
 		if err := chromedp.Run(existing.ctx, page.BringToFront()); err == nil {
 			b.activateTab(existing)
+			if rawURL != "" && existing.url != rawURL {
+				var cur string
+				_ = chromedp.Run(existing.ctx, chromedp.Location(&cur))
+				if cur != rawURL {
+					_ = chromedp.Run(existing.ctx, chromedp.Navigate(rawURL))
+					b.Mu.Lock()
+					existing.url = rawURL
+					b.Mu.Unlock()
+				}
+			}
 			return nil
 		}
 		// Tab was closed manually by the user; forget it if extra and open a fresh one.
