@@ -5,10 +5,10 @@ go 1.26.8
 require webtyp.com/screenshot v0.0.2
 
 require (
-	webtyp.com/context v0.0.23
-	webtyp.com/device v0.1.8
+	webtyp.com/context v0.0.25
+	webtyp.com/device v0.1.9
 	webtyp.com/filepath v0.1.3
-	webtyp.com/fmt v1.0.4
+	webtyp.com/fmt v1.0.6
 	webtyp.com/json v0.5.40
 	webtyp.com/lang v0.1.30
 	webtyp.com/mcp v0.3.61
